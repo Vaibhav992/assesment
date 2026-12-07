@@ -1,52 +1,31 @@
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import AsyncIterator
 
 import structlog
 from fastapi import FastAPI
-from sqlalchemy import create_engine, Engine
 
+from app.api import health
 from app.config import settings
+from app.db.session import engine
 from app.obs.logging import setup_logging
 
-_db_engine: Engine | None = None
-
-
-def get_db_engine() -> Engine:
-    if _db_engine is None:
-        raise RuntimeError("Database engine not initialized")
-    return _db_engine
+log = structlog.get_logger()
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    global _db_engine
-    setup_logging()
-    log = structlog.get_logger()
-    log.info("starting", version="0.1.0")
-
-    _db_engine = create_engine(settings.database_url_sync, pool_pre_ping=True)
-
+    setup_logging(settings.log_level)
+    log.info("api_started")
     yield
-
-    if _db_engine is not None:
-        _db_engine.dispose()
-        log.info("shutdown_complete")
+    engine.dispose()
+    log.info("api_stopped")
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(
-        title="CodeAtlas",
-        version="0.1.0",
-        lifespan=lifespan,
-        docs_url="/docs",
-        redoc_url=None,
-    )
-
-    from app.api.health import router as health_router
-    app.include_router(health_router)
-
+    app = FastAPI(title="CodeAtlas", version="0.1.0", lifespan=lifespan, redoc_url=None)
+    app.include_router(health.router)
     return app
 
 

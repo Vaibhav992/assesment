@@ -1,55 +1,46 @@
+x-backend: &backend
+  build: ./backend
+  env_file: .env
+  restart: unless-stopped
+
 services:
   db:
     image: pgvector/pgvector:pg17
     environment:
-      POSTGRES_USER: codeatlas
-      POSTGRES_PASSWORD: codeatlas
-      POSTGRES_DB: codeatlas
-    ports:
-      - "5432:5432"
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-locally}
+      POSTGRES_DB: ${POSTGRES_DB:-codeatlas}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U codeatlas"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
 
   migrate:
-    build: ./backend
-    command: ["python", "-m", "alembic", "upgrade", "head"]
-    working_dir: /app
-    env_file: .env
-    environment:
-      DATABASE_URL_SYNC: postgresql+psycopg://codeatlas:codeatlas@db:5432/codeatlas
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+    healthcheck:
+      disable: true
     depends_on:
       db:
         condition: service_healthy
 
   api:
-    build: ./backend
-    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    <<: *backend
     ports:
       - "8000:8000"
-    env_file: .env
-    environment:
-      DATABASE_URL: postgresql+psycopg://codeatlas:codeatlas@db:5432/codeatlas
-      DATABASE_URL_SYNC: postgresql+psycopg://codeatlas:codeatlas@db:5432/codeatlas
-    volumes:
-      - ./backend:/app
     depends_on:
       migrate:
         condition: service_completed_successfully
 
   worker:
-    build: ./backend
+    <<: *backend
     command: ["python", "-m", "app.worker"]
-    env_file: .env
-    environment:
-      DATABASE_URL: postgresql+psycopg://codeatlas:codeatlas@db:5432/codeatlas
-      DATABASE_URL_SYNC: postgresql+psycopg://codeatlas:codeatlas@db:5432/codeatlas
-    volumes:
-      - ./backend:/app
+    healthcheck:
+      disable: true
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -60,9 +51,10 @@ services:
       - "3000:3000"
     environment:
       NEXT_PUBLIC_API_MODE: mock
-      NEXT_PUBLIC_API_BASE_URL: http://api:8000
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
 volumes:
   pgdata:

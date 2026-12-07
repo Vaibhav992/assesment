@@ -1,4 +1,4 @@
-.PHONY: up down logs test eval security lint typecheck
+.PHONY: up down logs migrate test
 
 up:
 	docker compose up --build -d
@@ -7,19 +7,10 @@ down:
 	docker compose down
 
 logs:
-	docker compose logs -f
+	docker compose logs -f api worker
+
+migrate:
+	cd backend && uv run alembic upgrade head
 
 test:
-	cd backend && uv run pytest tests/ -v
-
-eval:
-	cd backend && uv run python -m evals.run_retrieval
-
-security:
-	cd backend && uv run pytest tests/security/ -v
-
-lint:
-	cd backend && uv run ruff check app/ tests/
-
-typecheck:
-	cd backend && uv run mypy app/
+	cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy app && uv run pytest -q

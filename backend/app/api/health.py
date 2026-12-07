@@ -1,25 +1,27 @@
 from __future__ import annotations
 
+import structlog
 from fastapi import APIRouter, Response
 from sqlalchemy import text
 
-from app.main import get_db_engine
+from app.db.session import engine
 
 router = APIRouter()
+log = structlog.get_logger()
 
 
 @router.get("/healthz")
-async def healthz() -> dict[str, str]:
+def healthz() -> dict[str, str]:
     return {"status": "ok"}
 
 
 @router.get("/readyz")
-async def readyz(response: Response) -> dict[str, str]:
+def readyz(response: Response) -> dict[str, str]:
     try:
-        engine = get_db_engine()
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
-        return {"status": "ready"}
     except Exception:
+        log.warning("database_unreachable", exc_info=True)
         response.status_code = 503
         return {"status": "unavailable"}
+    return {"status": "ready"}

@@ -1,33 +1,34 @@
 from __future__ import annotations
 
-import os
+from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import create_engine
 
+from app.config import settings
 from app.db.models import Base
+
+if context.config.config_file_name:
+    fileConfig(context.config.config_file_name)
 
 target_metadata = Base.metadata
 
-def get_url() -> str:
-    return os.environ.get(
-        "DATABASE_URL_SYNC",
-        "postgresql+psycopg://codeatlas:codeatlas@db:5432/codeatlas",
-    )
-
 
 def run_migrations_offline() -> None:
-    context.configure(url=get_url(), target_metadata=target_metadata, literal_binds=True)
+    context.configure(
+        url=settings.database_url, target_metadata=target_metadata, literal_binds=True
+    )
     with context.begin_transaction():
         context.run_migrations()
 
 
 def run_migrations_online() -> None:
-    engine = create_engine(get_url())
+    engine = create_engine(settings.database_url)
     with engine.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():
             context.run_migrations()
+    engine.dispose()
 
 
 if context.is_offline_mode():

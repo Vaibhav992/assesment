@@ -1,108 +1,102 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
+from typing import Any
 
-from sqlalchemy import (
-    Boolean,
-    Column,
-    DateTime,
-    ForeignKey,
-    Index,
-    Integer,
-    String,
-    Text,
-    func,
-)
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
 class Base(DeclarativeBase):
     pass
 
 
-def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+def _pk() -> Mapped[uuid.UUID]:
+    return mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+
+def _repo_fk() -> Mapped[uuid.UUID]:
+    return mapped_column(
+        UUID(as_uuid=True), ForeignKey("repos.id", ondelete="CASCADE"), nullable=False, index=True
+    )
 
 
 class Repo(Base):
     __tablename__ = "repos"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    url = Column(String(2048), nullable=False)
-    full_name = Column(String(512), nullable=False)
-    commit_sha = Column(String(40), nullable=True)
-    status = Column(String(20), nullable=False, default="indexing")
-    file_count = Column(Integer, nullable=False, default=0)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    id: Mapped[uuid.UUID] = _pk()
+    url: Mapped[str] = mapped_column(String(2048))
+    full_name: Mapped[str] = mapped_column(String(512))
+    commit_sha: Mapped[str | None] = mapped_column(String(40))
+    status: Mapped[str] = mapped_column(String(20), default="indexing")
+    file_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class IngestJob(Base):
     __tablename__ = "ingest_jobs"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    repo_id = Column(UUID(as_uuid=True), ForeignKey("repos.id"), nullable=False, index=True)
-    state = Column(String(20), nullable=False, default="pending")
-    steps = Column(JSONB, nullable=False, default=list)
-    error = Column(Text, nullable=True)
-    locked_at = Column(DateTime(timezone=True), nullable=True)
-    attempts = Column(Integer, nullable=False, default=0)
-    created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
+    id: Mapped[uuid.UUID] = _pk()
+    repo_id: Mapped[uuid.UUID] = _repo_fk()
+    state: Mapped[str] = mapped_column(String(20), default="pending")
+    steps: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list)
+    error: Mapped[str | None] = mapped_column(Text)
+    locked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class File(Base):
     __tablename__ = "files"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    repo_id = Column(UUID(as_uuid=True), ForeignKey("repos.id"), nullable=False, index=True)
-    path = Column(String(2048), nullable=False)
-    language = Column(String(50), nullable=True)
-    blob_sha = Column(String(40), nullable=True)
-    size = Column(Integer, nullable=False, default=0)
+    id: Mapped[uuid.UUID] = _pk()
+    repo_id: Mapped[uuid.UUID] = _repo_fk()
+    path: Mapped[str] = mapped_column(String(2048))
+    language: Mapped[str | None] = mapped_column(String(50))
+    blob_sha: Mapped[str | None] = mapped_column(String(40))
+    size: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class Chunk(Base):
     __tablename__ = "chunks"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    repo_id = Column(UUID(as_uuid=True), ForeignKey("repos.id"), nullable=False)
-    file_id = Column(UUID(as_uuid=True), ForeignKey("files.id"), nullable=False)
-    path = Column(String(2048), nullable=False)
-    kind = Column(String(50), nullable=False)
-    symbol = Column(String(512), nullable=True)
-    start_line = Column(Integer, nullable=False)
-    end_line = Column(Integer, nullable=False)
-    header = Column(Text, nullable=False)
-    content = Column(Text, nullable=False)
-    content_hash = Column(String(64), nullable=False)
-    injection_score = Column(Integer, nullable=True)
-    # embedding and search_tsv added via raw SQL in migration (pgvector/tsvector)
-
-    __table_args__ = (
-        Index("ix_chunks_repo_id", "repo_id"),
+    id: Mapped[uuid.UUID] = _pk()
+    repo_id: Mapped[uuid.UUID] = _repo_fk()
+    file_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("files.id", ondelete="CASCADE")
     )
+    path: Mapped[str] = mapped_column(String(2048))
+    kind: Mapped[str] = mapped_column(String(50))
+    symbol: Mapped[str | None] = mapped_column(String(512))
+    start_line: Mapped[int] = mapped_column(Integer)
+    end_line: Mapped[int] = mapped_column(Integer)
+    header: Mapped[str] = mapped_column(Text)
+    content: Mapped[str] = mapped_column(Text)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    injection_score: Mapped[float | None] = mapped_column(Float)
 
 
 class Endpoint(Base):
     __tablename__ = "endpoints"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    repo_id = Column(UUID(as_uuid=True), ForeignKey("repos.id"), nullable=False, index=True)
-    method = Column(String(10), nullable=False)
-    path = Column(String(2048), nullable=False)
-    handler = Column(String(512), nullable=False)
-    file = Column(String(2048), nullable=False)
-    line = Column(Integer, nullable=False)
+    id: Mapped[uuid.UUID] = _pk()
+    repo_id: Mapped[uuid.UUID] = _repo_fk()
+    method: Mapped[str] = mapped_column(String(10))
+    path: Mapped[str] = mapped_column(String(2048))
+    handler: Mapped[str] = mapped_column(String(512))
+    file: Mapped[str] = mapped_column(String(2048))
+    line: Mapped[int] = mapped_column(Integer)
 
 
 class Dependency(Base):
     __tablename__ = "dependencies"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    repo_id = Column(UUID(as_uuid=True), ForeignKey("repos.id"), nullable=False, index=True)
-    ecosystem = Column(String(50), nullable=False)
-    name = Column(String(512), nullable=False)
-    version = Column(String(100), nullable=True)
-    scope = Column(String(50), nullable=True)
-    file = Column(String(2048), nullable=False)
+    id: Mapped[uuid.UUID] = _pk()
+    repo_id: Mapped[uuid.UUID] = _repo_fk()
+    ecosystem: Mapped[str] = mapped_column(String(50))
+    name: Mapped[str] = mapped_column(String(512))
+    version: Mapped[str | None] = mapped_column(String(100))
+    scope: Mapped[str | None] = mapped_column(String(50))
+    file: Mapped[str] = mapped_column(String(2048))
