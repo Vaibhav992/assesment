@@ -1,0 +1,183 @@
+from __future__ import annotations
+
+import tempfile
+import time
+import uuid
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import structlog
+from sqlalchemy import delete
+
+from app.config import settings
+from app.db import queries
+from app.db.models import File, IngestJob, Repo
+from app.db.session import SessionLocal
+from app.ingest import secrets
+from app.ingest.clone import shallow_clone
+from app.ingest.errors import IngestError
+from app.ingest.filters import SkipFile, language_of, read_source, skip_reason, tracked_files
+from app.ingest.validate import parse_repo_url
+
+STEP_RETRIES = 2
+RETRY_BACKOFF_SECONDS = 2.0
+
+log = structlog.get_logger()
+
+
+@dataclass(frozen=True)
+class SourceFile:
+    path: str
+    language: str | None
+    blob_sha: str
+    size: int
+    text: str
+
+
+@dataclass
+class ScanResult:
+    files: list[SourceFile] = field(default_factory=list)
+    skipped: Counter[str] = field(default_factory=Counter)
+    redacted: Counter[str] = field(default_factory=Counter)
+
+
+@dataclass
+class Workspace:
+    repo_id: uuid.UUID
+    repo_url: str
+    root: Path
+    commit_sha: str = ""
+    scan: ScanResult = field(default_factory=ScanResult)
+
+
+def scan_repo(root: Path) -> ScanResult:
+    result = ScanResult()
+    for tracked in tracked_files(root):
+        try:
+            reason = skip_reason(tracked.path, tracked.mode)
+            if reason:
+                raise SkipFile(reason)
+            text = read_source(root, tracked.path)
+        except SkipFile as skip:
+            result.skipped[skip.reason] += 1
+            continue
+        clean, found = secrets.redact(tracked.path, text, root / tracked.path)
+        result.redacted.update(found)
+        result.files.append(
+            SourceFile(
+                path=tracked.path,
+                language=language_of(tracked.path),
+                blob_sha=tracked.blob_sha,
+                size=len(text.encode("utf-8")),
+                text=clean,
+            )
+        )
+    return result
+
+
+def step_clone(ws: Workspace) -> str:
+    ws.commit_sha = shallow_clone(parse_repo_url(ws.repo_url), ws.root)
+    return f"Commit {ws.commit_sha[:7]}"
+
+
+def step_filter_redact(ws: Workspace) -> str:
+    ws.scan = scan_repo(ws.root)
+    kept = len(ws.scan.files)
+    if kept == 0:
+        raise IngestError("No source files left to index after filtering.")
+    if kept > settings.max_repo_files:
+        raise IngestError(
+            f"Repository has {kept} source files; the limit is {settings.max_repo_files}."
+        )
+    return (
+        f"{kept} files kept, {ws.scan.skipped.total()} skipped, "
+        f"{ws.scan.redacted.total()} secrets redacted"
+    )
+
+
+def step_ready(ws: Workspace) -> str:
+    with SessionLocal.begin() as db:
+        db.execute(delete(File).where(File.repo_id == ws.repo_id))
+        db.add_all(
+            File(
+                repo_id=ws.repo_id,
+                path=f.path,
+                language=f.language,
+                blob_sha=f.blob_sha,
+                size=f.size,
+            )
+            for f in ws.scan.files
+        )
+        repo = db.get_one(Repo, ws.repo_id)
+        repo.commit_sha = ws.commit_sha
+        repo.file_count = len(ws.scan.files)
+        repo.status = "indexed"
+    return f"{len(ws.scan.files)} files indexed"
+
+
+STEPS: list[tuple[str, Callable[[Workspace], str]]] = [
+    ("clone", step_clone),
+    ("filter_redact", step_filter_redact),
+    ("ready", step_ready),
+]
+STEP_NAMES = [name for name, _ in STEPS]
+
+
+def run_job(job_id: uuid.UUID) -> None:
+    with SessionLocal() as db:
+        repo = db.get_one(Repo, db.get_one(IngestJob, job_id).repo_id)
+        repo_id, repo_url = repo.id, repo.url
+    job_log = log.bind(job_id=str(job_id), repo=repo_url)
+    job_log.info("ingest_started")
+    queries.reset_steps(job_id, STEP_NAMES)
+
+    with tempfile.TemporaryDirectory(prefix="codeatlas-", ignore_cleanup_errors=True) as tmp:
+        ws = Workspace(repo_id=repo_id, repo_url=repo_url, root=Path(tmp) / "repo")
+        for name, step in STEPS:
+            queries.update_step(job_id, name, {"state": "running"})
+            started = time.monotonic()
+            try:
+                detail = _run_with_retries(name, step, ws, job_log)
+            except IngestError as exc:
+                job_log.warning("ingest_failed", step=name, error=exc.message)
+                queries.fail_job(job_id, exc.message)
+                return
+            except Exception:
+                job_log.exception("ingest_crashed", step=name)
+                queries.fail_job(job_id, "Indexing failed unexpectedly. Please try again later.")
+                return
+            duration_ms = int((time.monotonic() - started) * 1000)
+            queries.update_step(
+                job_id, name, {"state": "done", "detail": detail, "durationMs": duration_ms}
+            )
+            job_log.info("ingest_step_done", step=name, detail=detail, duration_ms=duration_ms)
+
+    queries.finish_job(job_id)
+    job_log.info(
+        "ingest_finished",
+        files=len(ws.scan.files),
+        skipped=dict(ws.scan.skipped),
+        redacted=dict(ws.scan.redacted),
+    )
+
+
+def _run_with_retries(
+    name: str, step: Callable[[Workspace], str], ws: Workspace, job_log: Any
+) -> str:
+    for attempt in range(STEP_RETRIES + 1):
+        last = attempt == STEP_RETRIES
+        try:
+            return step(ws)
+        except IngestError as exc:
+            if not exc.retryable or last:
+                raise
+            job_log.warning("ingest_step_retry", step=name, attempt=attempt + 1, error=exc.message)
+        except Exception:
+            if last:
+                raise
+            job_log.warning("ingest_step_retry", step=name, attempt=attempt + 1, exc_info=True)
+        time.sleep(RETRY_BACKOFF_SECONDS * (attempt + 1))
+    raise AssertionError("unreachable")

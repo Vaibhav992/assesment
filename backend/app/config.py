@@ -14,6 +14,12 @@ class Settings(BaseSettings):
     database_url: str
     log_level: str = "INFO"
 
+    allowed_repo_host: str = "github.com"
+    clone_timeout_seconds: int = 120
+    max_repo_mb: int = 500
+    max_repo_files: int = 5000
+    max_file_bytes: int = 1_000_000
+
     @field_validator("database_url")
     @classmethod
     def use_psycopg_driver(cls, value: str) -> str:
