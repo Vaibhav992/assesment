@@ -125,6 +125,7 @@ def test_job_indexes_the_poisoned_repo_and_stores_no_secret(
         paths = set(db.scalars(select(File.path).where(File.repo_id == repo.id)))
     assert paths == POISONED_KEPT
     stored = everything_stored(engine)
+    assert "def connect() -> bool:" in stored
     for secret in FAKE_SECRETS:
         assert secret not in stored
     assert "/etc/passwd" not in stored
@@ -170,7 +171,7 @@ def test_permanent_errors_fail_at_once_with_their_message(
     assert len(calls) == 1
     assert job.state == "failed"
     assert job.error == "Could not clone acme/widgets. Check that it exists and is public."
-    assert [step["state"] for step in job.steps] == ["failed", "pending", "pending"]
+    assert [step["state"] for step in job.steps] == ["failed"] + ["pending"] * (len(STEP_NAMES) - 1)
     assert repo.status == "failed"
 
 

@@ -14,12 +14,18 @@ from sqlalchemy import delete
 
 from app.config import settings
 from app.db import queries
-from app.db.models import File, IngestJob, Repo
+from app.db.models import Dependency as DependencyRow
+from app.db.models import Endpoint, File, IngestJob, Repo
 from app.db.session import SessionLocal
 from app.ingest import secrets
+from app.ingest.chunker import Chunk, chunk_file
 from app.ingest.clone import shallow_clone
 from app.ingest.errors import IngestError
+from app.ingest.extractors.dependencies import Dependency, extract_dependencies
+from app.ingest.extractors.routes import Route, extract_routes
 from app.ingest.filters import SkipFile, language_of, read_source, skip_reason, tracked_files
+from app.ingest.syntax import parse
+from app.ingest.tokenize import search_terms
 from app.ingest.validate import parse_repo_url
 
 STEP_RETRIES = 2
@@ -51,6 +57,9 @@ class Workspace:
     root: Path
     commit_sha: str = ""
     scan: ScanResult = field(default_factory=ScanResult)
+    chunks: list[Chunk] = field(default_factory=list)
+    routes: list[Route] = field(default_factory=list)
+    dependencies: list[Dependency] = field(default_factory=list)
 
 
 def scan_repo(root: Path) -> ScanResult:
@@ -98,11 +107,25 @@ def step_filter_redact(ws: Workspace) -> str:
     )
 
 
+def step_chunk_extract(ws: Workspace) -> str:
+    for f in ws.scan.files:
+        tree = parse(f.path, f.language, f.text)
+        ws.chunks += chunk_file(f.path, f.text, tree)
+        ws.routes += extract_routes(f.path, f.language, tree)
+        ws.dependencies += extract_dependencies(f.path, f.text)
+    return (
+        f"{len(ws.chunks)} chunks, {len(ws.routes)} endpoints, {len(ws.dependencies)} dependencies"
+    )
+
+
 def step_ready(ws: Workspace) -> str:
+    file_ids = {f.path: uuid.uuid4() for f in ws.scan.files}
     with SessionLocal.begin() as db:
-        db.execute(delete(File).where(File.repo_id == ws.repo_id))
+        for table in (File, Endpoint, DependencyRow):
+            db.execute(delete(table).where(table.repo_id == ws.repo_id))
         db.add_all(
             File(
+                id=file_ids[f.path],
                 repo_id=ws.repo_id,
                 path=f.path,
                 language=f.language,
@@ -111,16 +134,61 @@ def step_ready(ws: Workspace) -> str:
             )
             for f in ws.scan.files
         )
+        db.flush()
+        if ws.chunks:
+            db.execute(
+                queries.INSERT_CHUNK,
+                [
+                    {
+                        "id": uuid.uuid4(),
+                        "repo_id": ws.repo_id,
+                        "file_id": file_ids[c.path],
+                        "path": c.path,
+                        "kind": c.kind,
+                        "symbol": c.symbol and c.symbol[:512],
+                        "start_line": c.start_line,
+                        "end_line": c.end_line,
+                        "header": c.header,
+                        "content": c.content,
+                        "content_hash": c.content_hash,
+                        "terms": search_terms(f"{c.header}\n{c.content}"),
+                    }
+                    for c in ws.chunks
+                ],
+            )
+        db.add_all(
+            Endpoint(
+                repo_id=ws.repo_id,
+                method=r.method[:10],
+                path=r.path[:2048],
+                handler=r.handler[:512],
+                file=r.file,
+                line=r.line,
+            )
+            for r in ws.routes
+        )
+        db.add_all(
+            DependencyRow(
+                repo_id=ws.repo_id,
+                ecosystem=d.ecosystem,
+                name=d.name[:512],
+                version=d.version and d.version[:100],
+                scope=d.scope and d.scope[:50],
+                file=d.file,
+            )
+            for d in ws.dependencies
+        )
         repo = db.get_one(Repo, ws.repo_id)
         repo.commit_sha = ws.commit_sha
         repo.file_count = len(ws.scan.files)
         repo.status = "indexed"
-    return f"{len(ws.scan.files)} files indexed"
+    return f"{len(ws.scan.files)} files, {len(ws.chunks)} chunks indexed"
 
 
 STEPS: list[tuple[str, Callable[[Workspace], str]]] = [
     ("clone", step_clone),
     ("filter_redact", step_filter_redact),
+    ("chunk_extract", step_chunk_extract),
     ("ready", step_ready),
 ]
 STEP_NAMES = [name for name, _ in STEPS]

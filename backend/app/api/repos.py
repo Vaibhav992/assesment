@@ -8,9 +8,16 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.schemas import CreateRepoIn, CreateRepoOut, JobOut, RepoOut
+from app.api.schemas import (
+    CreateRepoIn,
+    CreateRepoOut,
+    DependencyOut,
+    EndpointOut,
+    JobOut,
+    RepoOut,
+)
 from app.db import queries
-from app.db.models import IngestJob, Repo
+from app.db.models import Dependency, Endpoint, IngestJob, Repo
 from app.db.session import SessionLocal
 from app.ingest.pipeline import STEP_NAMES
 from app.ingest.validate import InvalidRepoUrl, parse_repo_url
@@ -62,12 +69,40 @@ def create_repo(body: CreateRepoIn, db: Db) -> CreateRepoOut:
     return CreateRepoOut(repo=RepoOut.of(repo), job=JobOut.of(job))
 
 
-@router.get("/repos/{repo_id}", response_model=RepoOut)
-def get_repo(repo_id: uuid.UUID, db: Db) -> RepoOut:
+def _repo_or_404(db: Session, repo_id: uuid.UUID) -> Repo:
     repo = db.get(Repo, repo_id)
     if repo is None:
         raise HTTPException(404, "Repository not found.")
-    return RepoOut.of(repo)
+    return repo
+
+
+@router.get("/repos/{repo_id}", response_model=RepoOut)
+def get_repo(repo_id: uuid.UUID, db: Db) -> RepoOut:
+    return RepoOut.of(_repo_or_404(db, repo_id))
+
+
+@router.get("/repos/{repo_id}/endpoints", response_model=list[EndpointOut])
+def list_endpoints(repo_id: uuid.UUID, db: Db) -> list[EndpointOut]:
+    _repo_or_404(db, repo_id)
+    rows = db.scalars(
+        select(Endpoint).where(Endpoint.repo_id == repo_id).order_by(Endpoint.file, Endpoint.line)
+    )
+    return [EndpointOut.model_validate(row) for row in rows]
+
+
+@router.get(
+    "/repos/{repo_id}/dependencies",
+    response_model=list[DependencyOut],
+    response_model_exclude_none=True,
+)
+def list_dependencies(repo_id: uuid.UUID, db: Db) -> list[DependencyOut]:
+    _repo_or_404(db, repo_id)
+    rows = db.scalars(
+        select(Dependency)
+        .where(Dependency.repo_id == repo_id)
+        .order_by(Dependency.ecosystem, Dependency.name)
+    )
+    return [DependencyOut.model_validate(row) for row in rows]
 
 
 @router.get("/jobs/{job_id}", response_model=JobOut, response_model_exclude_none=True)

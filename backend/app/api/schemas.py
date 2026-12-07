@@ -64,6 +64,25 @@ class JobOut(CamelModel):
         )
 
 
+class EndpointOut(CamelModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    method: str
+    path: str
+    handler: str
+    file: str
+    line: int
+
+
+class DependencyOut(CamelModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    ecosystem: str
+    name: str
+    version: str | None = None
+    file: str
+
+
 class CreateRepoOut(CamelModel):
     repo: RepoOut
     job: JobOut

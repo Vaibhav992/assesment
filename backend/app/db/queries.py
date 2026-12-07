@@ -26,6 +26,16 @@ CLAIM_NEXT_JOB = text(
 )
 
 
+INSERT_CHUNK = text(
+    """
+    INSERT INTO chunks (id, repo_id, file_id, path, kind, symbol, start_line, end_line,
+                        header, content, content_hash, search_tsv)
+    VALUES (:id, :repo_id, :file_id, :path, :kind, :symbol, :start_line, :end_line,
+            :header, :content, :content_hash, to_tsvector('simple', :terms))
+    """
+)
+
+
 def claim_next_job(stale_seconds: int) -> tuple[uuid.UUID, int] | None:
     with SessionLocal.begin() as db:
         row = db.execute(CLAIM_NEXT_JOB, {"stale_seconds": stale_seconds}).first()
