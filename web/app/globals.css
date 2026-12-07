@@ -1,6 +1,54 @@
 @import "tailwindcss";
 
-:root {
+@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
+
+@theme {
+  --color-*: initial;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-pane: var(--pane);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-line2: var(--line2);
+  --color-fg: var(--fg);
+  --color-fg2: var(--fg2);
+  --color-fg3: var(--fg3);
+  --color-acc: var(--acc);
+  --color-accfg: var(--accfg);
+  --color-acctint: var(--acctint);
+  --color-accline: var(--accline);
+  --color-hl: var(--hl);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-err: var(--err);
+
+  --font-sans:
+    var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono:
+    var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --text-meta: 0.71875rem;
+  --text-meta--line-height: 1rem;
+  --text-control: 0.78125rem;
+  --text-control--line-height: 1rem;
+  --text-code: 0.75rem;
+  --text-code--line-height: 1.25rem;
+  --text-ui: 0.8125rem;
+  --text-ui--line-height: 1.25rem;
+  --text-prose: 0.875rem;
+  --text-prose--line-height: 1.65;
+  --text-question: 1.0625rem;
+  --text-question--line-height: 1.4;
+  --text-question--letter-spacing: -0.02em;
+  --text-title: 1.625rem;
+  --text-title--line-height: 1.2;
+  --text-title--letter-spacing: -0.02em;
+}
+
+:root,
+[data-theme="dark"] {
   --bg: #0b0d10;
   --pane: #111419;
   --raised: #181c23;
@@ -11,11 +59,16 @@
   --fg3: #808a99;
   --acc: #6e9bf5;
   --accfg: #0b0d10;
-  --acctint: rgba(110, 155, 245, 0.14);
-  --hl: rgba(110, 155, 245, 0.11);
+  --acctint: rgb(110 155 245 / 0.14);
+  --accline: rgb(110 155 245 / 0.5);
+  --hl: rgb(110 155 245 / 0.11);
   --ok: #5bc48c;
   --warn: #e3ae57;
   --err: #f07a7a;
+  --syn-kw: #9db8f2;
+  --syn-str: #8cc9a1;
+  --syn-ann: #d7a869;
+  --syn-com: #8a93a3;
   color-scheme: dark;
 }
 
@@ -30,42 +83,114 @@
   --fg3: #5d6776;
   --acc: #2456c7;
   --accfg: #ffffff;
-  --acctint: rgba(36, 86, 199, 0.09);
-  --hl: rgba(36, 86, 199, 0.08);
+  --acctint: rgb(36 86 199 / 0.09);
+  --accline: rgb(36 86 199 / 0.45);
+  --hl: rgb(36 86 199 / 0.08);
   --ok: #1e7a4c;
   --warn: #9a5b00;
-  --err: #d04040;
+  --err: #b42318;
+  --syn-kw: #2456c7;
+  --syn-str: #1e7a4c;
+  --syn-ann: #8a5300;
+  --syn-com: #5d6776;
   color-scheme: light;
 }
 
-* {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
+:root {
+  --shiki-foreground: var(--fg);
+  --shiki-background: transparent;
+  --shiki-token-constant: var(--fg);
+  --shiki-token-string: var(--syn-str);
+  --shiki-token-string-expression: var(--syn-str);
+  --shiki-token-comment: var(--syn-com);
+  --shiki-token-keyword: var(--syn-kw);
+  --shiki-token-parameter: var(--fg);
+  --shiki-token-function: var(--fg);
+  --shiki-token-punctuation: var(--fg2);
+  --shiki-token-link: var(--acc);
 }
 
-body {
-  background: var(--bg);
-  color: var(--fg);
-  font-family:
-    var(--font-geist-sans),
-    system-ui,
-    -apple-system,
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+@layer base {
+  html {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: 100%;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    font-size: var(--text-ui);
+    line-height: var(--text-ui--line-height);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line2) transparent;
+  }
+
+  ::selection {
+    background: var(--accline);
+    color: var(--fg);
+  }
+
+  input,
+  textarea {
+    caret-color: var(--acc);
+  }
+
+  ::placeholder {
+    color: var(--fg3);
+    opacity: 1;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 2px;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
 }
 
-::selection {
-  background: var(--acctint);
-  color: var(--fg);
+@layer components {
+  .skeleton {
+    background: linear-gradient(
+      90deg,
+      var(--raised) 25%,
+      var(--line) 50%,
+      var(--raised) 75%
+    );
+    background-size: 200% 100%;
+    animation: skeleton-shimmer 1.4s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .skeleton {
+      animation: none;
+      background: var(--raised);
+    }
+
+    * {
+      transition-duration: 0s !important;
+    }
+  }
 }
 
-:focus-visible {
-  outline: 2px solid var(--acc);
-  outline-offset: 2px;
-}
-
-::placeholder {
-  color: var(--fg3);
+@keyframes skeleton-shimmer {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
 }

@@ -44,6 +44,7 @@ test-results/
 
 # Claude
 .claude/
+.impeccable/
 
 # Spec directories
 docs/specs/

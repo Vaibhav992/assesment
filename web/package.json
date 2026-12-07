@@ -9,15 +9,17 @@
     "lint": "eslint . && prettier --check .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
-    "test:watch": "vitest",
-    "e2e": "playwright test"
+    "test:watch": "vitest"
   },
   "packageManager": "pnpm@12.26.0",
   "type": "module",
   "dependencies": {
+    "cmdk": "^1.1.1",
     "next": "^15.5.29",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "shiki": "^4.6.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
