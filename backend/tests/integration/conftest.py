@@ -10,6 +10,8 @@ from sqlalchemy import Engine, create_engine, text
 from testcontainers.community.postgres import PostgresContainer
 
 from app.db.session import SessionLocal
+from app.ingest import pipeline
+from tests.fakes import FakeEmbedder
 
 MIGRATIONS = Path(__file__).resolve().parents[2] / "migrations"
 
@@ -34,3 +36,10 @@ def engine() -> Iterator[Engine]:
 def empty_tables(engine: Engine) -> None:
     with engine.begin() as connection:
         connection.execute(text("TRUNCATE repos CASCADE"))
+
+
+@pytest.fixture(autouse=True)
+def fake_embedder(monkeypatch: pytest.MonkeyPatch) -> FakeEmbedder:
+    embedder = FakeEmbedder()
+    monkeypatch.setattr(pipeline, "get_embedder", lambda: embedder)
+    return embedder

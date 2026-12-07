@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://test@localhost:5432/test")
+os.environ.setdefault("COHERE_API_KEY", "not-a-real-key")
 
 FAKE_AWS_KEY = "AKIA" + "Z7QPLM3XK4TWB6RN"
 FAKE_GITHUB_TOKEN = "ghp_" + "Zq8Lm2Xv9Rt4Wb7Nc1Kd5Hs3Jf6Gy0Pa2Ue8"

@@ -29,9 +29,10 @@ CLAIM_NEXT_JOB = text(
 INSERT_CHUNK = text(
     """
     INSERT INTO chunks (id, repo_id, file_id, path, kind, symbol, start_line, end_line,
-                        header, content, content_hash, search_tsv)
+                        header, content, content_hash, search_tsv, embedding)
     VALUES (:id, :repo_id, :file_id, :path, :kind, :symbol, :start_line, :end_line,
-            :header, :content, :content_hash, to_tsvector('simple', :terms))
+            :header, :content, :content_hash, to_tsvector('simple', :terms),
+            (SELECT embedding FROM embedding_cache WHERE key = :embedding_key))
     """
 )
 

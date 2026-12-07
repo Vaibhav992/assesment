@@ -20,6 +20,7 @@ from app.db.session import SessionLocal
 from app.ingest import secrets
 from app.ingest.chunker import Chunk, chunk_file
 from app.ingest.clone import shallow_clone
+from app.ingest.embed import ensure_embedded, get_embedder
 from app.ingest.errors import IngestError
 from app.ingest.extractors.dependencies import Dependency, extract_dependencies
 from app.ingest.extractors.routes import Route, extract_routes
@@ -52,6 +53,7 @@ class ScanResult:
 
 @dataclass
 class Workspace:
+    job_id: uuid.UUID
     repo_id: uuid.UUID
     repo_url: str
     root: Path
@@ -60,6 +62,7 @@ class Workspace:
     chunks: list[Chunk] = field(default_factory=list)
     routes: list[Route] = field(default_factory=list)
     dependencies: list[Dependency] = field(default_factory=list)
+    embedding_keys: list[str] = field(default_factory=list)
 
 
 def scan_repo(root: Path) -> ScanResult:
@@ -118,6 +121,17 @@ def step_chunk_extract(ws: Workspace) -> str:
     )
 
 
+def step_embed(ws: Workspace) -> str:
+    def progress(done: float) -> None:
+        queries.update_step(ws.job_id, "embed", {"progress": round(done, 2)})
+
+    texts = [f"{c.header}\n{c.content}" for c in ws.chunks]
+    ws.embedding_keys, fresh = ensure_embedded(
+        get_embedder(), texts, settings.embed_doc_model, "search_document", progress
+    )
+    return f"{len(texts)} chunks embedded, {len(texts) - fresh} from cache"
+
+
 def step_ready(ws: Workspace) -> str:
     file_ids = {f.path: uuid.uuid4() for f in ws.scan.files}
     with SessionLocal.begin() as db:
@@ -152,8 +166,9 @@ def step_ready(ws: Workspace) -> str:
                         "content": c.content,
                         "content_hash": c.content_hash,
                         "terms": search_terms(f"{c.header}\n{c.content}"),
+                        "embedding_key": key,
                     }
-                    for c in ws.chunks
+                    for c, key in zip(ws.chunks, ws.embedding_keys, strict=True)
                 ],
             )
         db.add_all(
@@ -189,6 +204,7 @@ STEPS: list[tuple[str, Callable[[Workspace], str]]] = [
     ("clone", step_clone),
     ("filter_redact", step_filter_redact),
     ("chunk_extract", step_chunk_extract),
+    ("embed", step_embed),
     ("ready", step_ready),
 ]
 STEP_NAMES = [name for name, _ in STEPS]
@@ -203,7 +219,7 @@ def run_job(job_id: uuid.UUID) -> None:
     queries.reset_steps(job_id, STEP_NAMES)
 
     with tempfile.TemporaryDirectory(prefix="codeatlas-", ignore_cleanup_errors=True) as tmp:
-        ws = Workspace(repo_id=repo_id, repo_url=repo_url, root=Path(tmp) / "repo")
+        ws = Workspace(job_id, repo_id, repo_url, Path(tmp) / "repo")
         for name, step in STEPS:
             queries.update_step(job_id, name, {"state": "running"})
             started = time.monotonic()
