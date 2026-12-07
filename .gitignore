@@ -1,0 +1,47 @@
+# Dependencies
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+
+# Build
+.next/
+out/
+dist/
+*.egg-info/
+
+# Environment
+.env
+.env.local
+.env.production
+.env.*.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker
+pgdata/
+
+# Testing
+coverage/
+.playwright/
+test-results/
+
+# Spec files (kept locally, not pushed to GitHub)
+CLAUDE.md
+PRODUCT.md
+DESIGN.md
+FRONTEND_BUILD.md
+BACKEND_BUILD.md
+docs/OBSERVABILITY.md
+docs/specs/
+docs/adr/
+docs/decisions-log.md
+docs/screenshots/

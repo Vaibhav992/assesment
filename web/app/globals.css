@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #0B0D10;
+  --pane: #111419;
+  --raised: #181C23;
+  --line: #232833;
+  --line2: #2E3542;
+  --fg: #E6E9EF;
+  --fg2: #A3ACB9;
+  --fg3: #808A99;
+  --acc: #6E9BF5;
+  --accfg: #0B0D10;
+  --acctint: rgba(110, 155, 245, 0.14);
+  --hl: rgba(110, 155, 245, 0.11);
+  --ok: #5BC48C;
+  --warn: #E3AE57;
+  --err: #F07A7A;
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg: #F6F7F9;
+  --pane: #FFFFFF;
+  --raised: #F0F2F5;
+  --line: #E1E5EB;
+  --line2: #CDD3DC;
+  --fg: #0E1116;
+  --fg2: #3F4856;
+  --fg3: #5D6776;
+  --acc: #2456C7;
+  --accfg: #FFFFFF;
+  --acctint: rgba(36, 86, 199, 0.09);
+  --hl: rgba(36, 86, 199, 0.08);
+  --ok: #1E7A4C;
+  --warn: #9A5B00;
+  --err: #D04040;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::selection {
+  background: var(--acctint);
+  color: var(--fg);
+}
+
+:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+
+::placeholder {
+  color: var(--fg3);
+}
