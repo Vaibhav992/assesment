@@ -1,13 +1,8 @@
-import { defineConfig } from "eslint/config";
+import js from "@eslint/js";
+import tseslint from "typescript-eslint";
 
-export default defineConfig([
-  {
-    ignores: [".next/", "node_modules/", "out/", "dist/"],
-  },
-  {
-    files: ["**/*.{js,jsx,ts,tsx,mjs}"],
-    rules: {
-      "no-unused-vars": "warn",
-    },
-  },
-]);
+export default tseslint.config(
+  { ignores: [".next/", "node_modules/", "out/", "dist/", "next-env.d.ts"] },
+  js.configs.recommended,
+  ...tseslint.configs.recommended,
+);
