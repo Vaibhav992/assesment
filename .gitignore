@@ -34,14 +34,14 @@ coverage/
 .playwright/
 test-results/
 
-# Spec files (kept locally, not pushed to GitHub)
-CLAUDE.md
-PRODUCT.md
-DESIGN.md
-FRONTEND_BUILD.md
-BACKEND_BUILD.md
-docs/OBSERVABILITY.md
+# All .md files except README.md
+*.md
+!README.md
+
+# Claude
+.claude/
+
+# Spec directories
 docs/specs/
 docs/adr/
-docs/decisions-log.md
 docs/screenshots/
