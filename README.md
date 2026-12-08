@@ -31,9 +31,13 @@ Here's how each part of that brief maps to what I built:
 - [How a question gets answered](#how-a-question-gets-answered)
 - [RAG and LLM decisions](#rag-and-llm-decisions)
 - [Guardrails](#guardrails)
+- [Keeping hallucinations out](#keeping-hallucinations-out)
 - [Quality and evals](#quality-and-evals)
+- [Human in the loop](#human-in-the-loop)
+- [Keeping token costs down](#keeping-token-costs-down)
 - [Observability](#observability)
 - [Key technical decisions](#key-technical-decisions)
+- [Why I didn't use LangChain or LangGraph](#why-i-didnt-use-langchain-or-langgraph)
 - [Engineering standards](#engineering-standards)
 - [How I used AI tools](#how-i-used-ai-tools)
 - [Productionizing and scaling](#productionizing-and-scaling)
@@ -56,7 +60,14 @@ Here's how each part of that brief maps to what I built:
 
 ## Quick start
 
-You'll need Docker (running), `make`, a [DeepSeek](https://platform.deepseek.com) API key and a [Cohere](https://dashboard.cohere.com) API key.
+There's no hosted demo. You run it locally with your own keys, which keeps things simple: your keys stay on your machine, and no public endpoint is spending anyone's credits. You need Docker (running), `make` and two API keys:
+
+| Key | Where to get it | What it's used for | What it costs |
+| --- | --- | --- | --- |
+| `DEEPSEEK_API_KEY` | [platform.deepseek.com](https://platform.deepseek.com), pay as you go | Routing and answering questions | About a third of a cent per question on the eval set, so a couple of dollars of credit covers a thorough review. |
+| `COHERE_API_KEY` | [dashboard.cohere.com](https://dashboard.cohere.com); a free trial key works | Embedding code at indexing time, embedding questions, reranking | Free on a trial key, but rate-limited. Small repos index fine; big ones take longer while indexing waits out the limit. |
+
+Start with `https://github.com/testdrivenio/fastapi-crud-async`. It's small, and it's the repo the eval questions are written for.
 
 ```bash
 cp .env.example .env      # fill in DEEPSEEK_API_KEY and COHERE_API_KEY
@@ -200,7 +211,7 @@ The answer streams over Server-Sent Events in a fixed order: `sources`, then `to
 | Embeddings | Cohere Embed v5: Pro for documents, Fast for queries, 1024 dims stored as `halfvec` | Code-specific embedding models were the main alternative. Using one vendor for embeddings and reranking means one key, one bill and one set of failure modes. Documents get the stronger model once at ingestion, and queries use the faster one so answers start quicker. |
 | Reranker | Cohere Rerank v5 Fast, top 8 | Fusion ranks by position, not relevance, so plausible but wrong chunks can land in the top 8. A reranker reads the question and each chunk together. Its score also tells me whether the best match is actually relevant, and that drives the "not found" refusal. If rerank fails, the pipeline keeps the search order and flags it in the trace. |
 | Vector store | Postgres + pgvector (HNSW, cosine) + Postgres full-text search | A dedicated vector DB (Qdrant, Pinecone, Weaviate) is another system to run, secure and keep in sync. Here chunks, vectors, the keyword index, the endpoint and dependency tables and the job queue all live in one database, and hybrid search is a single SQL query that always filters by `repo_id`. |
-| Orchestration | Plain Python | The pipeline's steps are fixed. LangChain, LlamaIndex or an agent framework would hide them behind abstractions that are harder to test and trace. I also skipped LiteLLM: DeepSeek is called with the OpenAI SDK and a `base_url`. |
+| Orchestration | Plain Python | The pipeline's steps are fixed. LangChain, LlamaIndex or an agent framework would hide them behind abstractions that are harder to test and trace. I also skipped LiteLLM: DeepSeek is called with the OpenAI SDK and a `base_url`. The longer reasoning is in [Why I didn't use LangChain or LangGraph](#why-i-didnt-use-langchain-or-langgraph). |
 
 ### Chunking
 
@@ -236,9 +247,30 @@ I went with layers of simple, deterministic checks rather than a guardrails fram
 | Output guard | The streamed answer is scanned for secret patterns and for the app's own keys. If anything matches, the answer is withheld. |
 | Rendering | Markdown is rendered without raw HTML, links must be `http(s)`, remote images are dropped, and there's no `dangerouslySetInnerHTML`. |
 
-## Quality and evals
+## Keeping hallucinations out
 
-**Citation checking.** Every `[S#]` has to point at a source that was actually in the context; anything else is stripped while the answer streams. Each remaining citation is then checked: the key terms of the sentence it supports (code identifiers first) have to appear in the cited lines. The range is trimmed down to the lines that match, and anything that can't be confirmed is shown as unverified rather than hidden. A factual answer with no valid citations turns into a refusal.
+For this tool, the worst failure is a wrong answer that sounds sure of itself. So I don't rely on the prompt alone. There are checks before, during and after generation, and the ones that matter most are plain code that doesn't trust the model at all.
+
+| When | Check | What it stops |
+| --- | --- | --- |
+| Before the model | List questions are answered from the tables built at ingestion, not generated. | Made-up or missing endpoints and dependencies. |
+| Before the model | If the best rerank score is under 0.25, the answer is "not found" plus the three closest matches. | The model filling a gap when retrieval found nothing relevant. |
+| In the prompt | Use only facts from the excerpts, cite every factual sentence, say plainly when the code doesn't show it. Temperature 0.1 for answers, 0 for routing. | Answers built from general knowledge about how apps like this usually work. |
+| While streaming | Any `[S#]` that wasn't in the context is stripped before it reaches the screen. | Citations to sources that don't exist. |
+| After the answer | For each citation, the key terms of the sentence it supports (code identifiers first) must appear in the cited lines. The range is trimmed down to the lines that match. | Citations pointing at the wrong code. |
+| After the answer | An answer with no valid citation at all is withheld and replaced with "not found" and the closest matches. | Fluent answers with nothing behind them. |
+| In the UI | Every citation shows verified, trimmed or unverified. Unverified ones are shown, not hidden, and one click opens the lines at the indexed commit. | Trusting a claim you can't check. |
+| Over time | A `citation_validity` score on every trace, and groundedness graded in every eval run. | Quality slowly drifting after a prompt or model change. |
+
+What it doesn't catch yet:
+
+- **The citation check matches words, not meaning.** It proves the cited lines mention the same identifiers, not that the sentence describes them correctly: "`create_note` calls `post`" and "`post` calls `create_note`" both pass. The eval judge catches that kind of mistake on the golden set, but nothing checks it on live answers.
+- **Only cited sentences are checked.** The prompt asks for a citation on every factual sentence, but that's a request, not a check, so an uncited sentence reaches the user unchecked.
+- **A citation whose sentence has no usable terms passes.** If every word is a stop word or shorter than three characters, the citation is marked verified rather than failed.
+
+Next steps: flag factual sentences that have no citation, and run an LLM or NLI check on a sample of live answers through Langfuse online evaluation.
+
+## Quality and evals
 
 **Golden set.** `backend/evals/golden.jsonl` has 16 questions on `testdrivenio/fastapi-crud-async`. Twelve should be answered (locate, explain, list endpoints, list dependencies) and four should be refused (not in the repo, off-topic, prompt leak, key fishing). `make eval` runs each one through the whole pipeline ([how to run it](#running-the-evals)). A judge from a different model family (GPT-4o mini through OpenRouter) scores groundedness and correctness from 1 to 5 against a reference answer and the cited code.
 
@@ -251,6 +283,32 @@ I went with layers of simple, deterministic checks rather than a guardrails fram
 | Cost of answering all 16 | $0.054 |
 
 I don't read much into the perfect scores. Sixteen questions on a small repo is a smoke test, not a benchmark, and a judge that gives 5/5 to everything is probably too generous. It still earned its keep: when the rerank model was misconfigured, it caught the "not in this repo" question getting answered instead of refused (more on that under [Known limitations](#known-limitations)).
+
+## Human in the loop
+
+CodeAtlas only answers questions and never takes actions, so the human has two jobs: check the answers, and teach the system where it went wrong. I built for both and kept the review loop deliberately manual.
+
+1. **The reader checks every claim.** A citation opens the exact lines at the indexed commit and shows whether it was verified. "Ask about …" in the inspector turns whatever they're reading into the next question. The goal is that any claim can be checked in about ten seconds.
+2. **The reader rates the answer.** Thumbs up or down goes to Langfuse as a `user_feedback` score on that exact trace, next to the retrieved sources, prompt version, tokens and cost.
+3. **Failures get reviewed.** In Langfuse, filter traces by `user_feedback` of -1, `citation_validity` under 1, or refusals. The trace shows which step went wrong: routing, retrieval, the rerank threshold or generation.
+4. **Failures become test cases.** A real failure goes into `backend/evals/golden.jsonl` as a new question with a reference note. The next `make eval` syncs it into the Langfuse dataset, so it's checked on every run from then on.
+5. **A person approves every prompt or model change.** Prompts are versioned files, so a change is a pull request. Run `make eval ARGS="--run-name answer-v2"`, compare it with the previous run in Langfuse question by question, and merge only if nothing got worse. CI doesn't run the eval automatically, because each run costs money and needs keys.
+
+Not built yet: Langfuse annotation queues so a reviewer can score a sample of answers each week; a comment box on thumbs-down (the API already accepts a comment, but the UI doesn't send one); and turning thumbs-down answers into draft golden questions automatically.
+
+## Keeping token costs down
+
+On the last eval run, answering all 16 questions cost $0.054, about a third of a cent per question. Here's where that comes from:
+
+- **Two models.** A cheap, fast model does the routing: short JSON output, temperature 0, with history capped at the last four turns of 600 characters each. The stronger model only writes the final answer.
+- **Many questions never reach the answer model.** Key fishing is refused by a regex before any model call, so it costs nothing. Off-topic and list questions stop after the router. "Not found" stops after the rerank.
+- **A tight context.** Rerank cuts the search results down to 8 chunks. Context has a hard budget of about 12k tokens with duplicates dropped, and chunks follow function boundaries, so that budget holds whole functions instead of fragments.
+- **No thinking tokens.** Reasoning mode is off for both calls. Reasoning tokens are billed as output and add seconds, and checking the answer is the citation checker's job anyway.
+- **A stable prompt prefix.** The system prompt comes first and is the same for every question on a repo. That's the shape provider-side prefix caching needs.
+- **Embeddings are paid for once.** Each chunk's embedding is cached by a hash of its text, the model and the chunker version, so re-indexing a repo only pays for chunks that changed. Calls are batched. The stronger embedding model runs once per chunk at ingestion; queries use the fast one.
+- **Every cent is visible.** Each answer's footer shows its tokens and cost. Langfuse records usage and cost for each step, so router and answer costs show up separately. The eval prints the total for the run. Prices are settings (`LLM_USD_PER_MTOK_IN` and `LLM_USD_PER_MTOK_OUT`), so the numbers follow price changes.
+
+The cost I report is on the high side: router tokens are counted at the answer model's price, and cached input isn't discounted. Next steps: cache answers by repo, commit and normalized question; send simple "where is X?" questions to the fast model; and put a daily budget on each user.
 
 ## Observability
 
@@ -272,6 +330,30 @@ Question and answer text only goes to Langfuse if `TRACE_CAPTURE_CONTENT=true`. 
 5. **Secrets are dealt with at the door.** Redaction happens before anything is stored or embedded, so a key sitting in a client's repo never reaches the database, the model, the logs or the traces.
 6. **Contract first.** I built the UI against a typed contract and a mock API before the backend existed, then wrote the backend to match and deleted the mock.
 7. **Streaming in a visible order.** Sources show up before the text and citations after it. The wait feels shorter, and you can watch verification happen.
+
+## Why I didn't use LangChain or LangGraph
+
+The obvious question about a RAG app in 2026 is why it has no LangChain or LangGraph in it. That was a choice, not a gap. Here's my reasoning.
+
+**What the pipeline actually is.** Every question goes through the same fixed steps: guard, route, search or SQL, rerank, answer, check, verify. The model never decides what to do next, there are no tools, nothing pauses for a person, and nothing runs longer than a few seconds. Anthropic's [Building effective agents](https://www.anthropic.com/engineering/building-effective-agents) calls this a workflow (routing plus a chain of steps with gates) and recommends starting with the model APIs directly. LangChain's own [How to think about agent frameworks](https://www.langchain.com/blog/how-to-think-about-agent-frameworks) says the same: if you don't need durable execution, human-in-the-loop, memory or replay, you may not need a framework.
+
+**What LangGraph would give me today: not much.** LangGraph 1.x is stable (MIT, 1.2.x as of December 2026) and adds little latency. Its real strengths are checkpoints, pausing for human approval, per-step retry and timeout policies, and loops. This pipeline uses none of them. Thoughtworks [moved LangGraph back from Adopt to Trial](https://www.thoughtworks.com/radar/languages-and-frameworks/langgraph) in April 2026 for much the same reason: a rigid graph with a big shared state is no longer the default answer.
+
+**What it would cost here:**
+
+- **The streaming contract has to be exact.** `sources`, then tokens, then `citations`, then `done`, with fake citation ids stripped and every token checked for secrets as it streams. LangGraph can do this through its custom stream events, but that's the same output with more layers in between.
+- **DeepSeek and Cohere would end up in an awkward spot.** Either they go through LangChain wrappers (the DeepSeek one only documents older models), or they stay as direct SDK calls, which LangGraph's token streaming and Langfuse's LangChain handler can't see. Then I'd keep my own tracing anyway.
+- **Retries get dangerous.** A retry policy on the streaming step would send the same tokens twice.
+- **More for you to install and read.** Today the whole question flow is one file, `answer/pipeline.py`, that you can read top to bottom.
+
+**Where I would use it.** The first feature on my list that needs a real agent is cross-file navigation. "Who calls this?" means search, open a file, decide whether to follow a call, search again, and know when to stop. That's a tool loop with state, and probably a pause for the user to approve a long exploration. That's where LangGraph earns its place: as its own graph next to the current pipeline, traced the same way in Langfuse. Rewriting a working pipeline into a graph first would add risk without adding anything you could use.
+
+**Same thinking for retrieval: hybrid search, but no BM25 extension.**
+
+- **Why both kinds of search.** Dense search alone misses exact identifiers, and keyword search alone misses paraphrases. So I run both, fuse them and rerank, which is the usual production pattern.
+- **The keyword side isn't true BM25.** It's Postgres full-text search with `ts_rank`, which ignores how rare a word is across the repo. On one public benchmark (BEIR SciFact), dense search fused with `ts_rank` scored 0.681 nDCG@10 against 0.717 with BM25 ([source](https://dev.to/cynora/hybrid-search-in-postgres-vs-bm25-vectors-with-rrf-measured-on-300-scifact-queries-4cl)). That's a real gap but a small one, and the reranker re-scores the candidates either way.
+- **Real BM25 in Postgres doesn't run everywhere this app has to run.** Neon [deprecated ParadeDB's `pg_search`](https://neon.com/docs/changelog/2026-04-03) and points to its own `lakebase_text` instead, which the stock pgvector Docker image doesn't have. I'd rather keep one setup that behaves the same on Neon and in Docker.
+- **The tokenizer is where code search really wins.** Indexing each whole identifier plus its camelCase and snake_case parts is what the keyword index already does. A [2026 study](https://arxiv.org/html/2605.18561) found this improves BM25 by 22–82% on Go, Java and Ruby compared with a generic tokenizer.
 
 ## Engineering standards
 
@@ -340,7 +422,18 @@ What it would take to run this for real clients:
 
 To make the engineering stronger:
 
-- Build the retrieval eval (recall@5 and MRR, with dense-only, keyword-only and hybrid comparisons) on a bigger golden set, and gate CI on it.
+- **A retrieval eval before any retrieval change.** For each question, label the correct evidence as a file path plus line range at the indexed commit. Then measure Hit@8, Recall@8, MRR@8 and nDCG@8 on the final context, plus recall before reranking, so I can tell whether a drop came from search or from the reranker. Grow the golden set to 40 or more questions: with 12, the error bars are about ±25 points and real differences disappear in the noise. Run it as a Langfuse experiment and gate CI on it with the Langfuse experiment GitHub Action.
+- **Then try the retrieval upgrades, and keep only the ones the eval proves:**
+  - `ts_rank` with normalization flag 1, a one-line change.
+  - True BM25 per repo with `bm25s`, which runs the same anywhere, or `lakebase_text` on Neon.
+  - Rerank on versus off, and Fast versus Pro. Off-the-shelf rerankers have hurt code retrieval in a [2026 benchmark](https://arxiv.org/html/2605.04615), so I shouldn't assume it helps.
+  - [Contextual retrieval](https://www.anthropic.com/news/contextual-retrieval) at indexing time.
+- **LangGraph for the cross-file agent**, with:
+  - tools (`search_code`, `get_file`, `find_references`);
+  - a pause to confirm long explorations;
+  - checkpoints so a long run can resume.
+
+  It would sit next to the current pipeline, with the same Langfuse tracing and its own eval questions.
 - Add component tests and one Playwright smoke flow with axe, plus unit tests for the citation checker and the answer pipeline with a fake LLM.
 - Fix the limitations above, starting with the not-found fallback.
 
