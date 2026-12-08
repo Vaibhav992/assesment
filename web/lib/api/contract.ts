@@ -48,6 +48,7 @@ export interface AskRequest {
   repoId: string;
   question: string;
   history: { role: "user" | "assistant"; content: string }[];
+  sessionId: string;
 }
 export interface SourceRef {
   id: string;

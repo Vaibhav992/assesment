@@ -51,7 +51,6 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
 const repoPath = (id: string) => `/repos/${encodeURIComponent(id)}`;
 
 export const liveApi: Api = {
-  mode: "live",
   createRepo: (url) =>
     json("/repos", { method: "POST", body: JSON.stringify({ url }) }),
   getRepo: (id) => json(repoPath(id)),

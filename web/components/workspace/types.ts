@@ -27,6 +27,7 @@ export interface Target {
   sha?: string;
   label?: string;
   state?: CitationState;
+  question?: string;
 }
 
 export interface Selection {

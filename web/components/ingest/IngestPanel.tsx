@@ -18,13 +18,11 @@ import {
   CheckCircleIcon,
   CircleIcon,
   ErrorIcon,
-  RepoIcon,
   RetryIcon,
   RunningIcon,
 } from "@/components/ui/icons";
 import { PlainHeader } from "@/components/workspace/TopBar";
 
-const demoUrl = "https://github.com/spring-projects/spring-petclinic";
 const githubUrl = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+?(\.git)?\/?$/;
 
 const labels: Record<IngestStepName, string> = {
@@ -153,41 +151,6 @@ function IndexForm() {
           </p>
         )}
       </form>
-
-      <div className="mt-10 border-t border-line pt-6">
-        <p className="text-control text-fg2">
-          Or start with the demo repository
-        </p>
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => {
-            setUrl(demoUrl);
-            void submit(demoUrl);
-          }}
-          className="group mt-2.5 flex w-full cursor-pointer items-center gap-3 rounded-md border border-line bg-pane px-3 py-2.5 text-left transition-colors duration-150 ease-out hover:border-fg3 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <RepoIcon className="text-fg3" />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate font-mono text-ui text-fg">
-              spring-projects/spring-petclinic
-            </span>
-            <span className="block text-control text-fg3">
-              Spring Boot sample app · Java · Maven
-            </span>
-          </span>
-          <ArrowRightIcon className="text-fg3 transition-colors duration-150 ease-out group-hover:text-fg" />
-        </button>
-        {api.mode === "mock" && (
-          <p className="mt-3 text-control text-fg3">
-            Mock mode only knows this repository. Set{" "}
-            <code className="font-mono text-fg2">
-              NEXT_PUBLIC_API_MODE=live
-            </code>{" "}
-            to index others through the backend.
-          </p>
-        )}
-      </div>
     </>
   );
 }
@@ -285,7 +248,7 @@ function Progress({ jobId, repoId }: { jobId: string; repoId?: string }) {
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const interval = api.mode === "mock" ? 400 : 1500;
+    const interval = 1500;
     const poll = async () => {
       try {
         const next = await api.getJob(jobId);

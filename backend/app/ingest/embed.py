@@ -20,6 +20,8 @@ BATCH_SIZE = 96
 MAX_ATTEMPTS = 6
 BACKOFF_SECONDS = 2.0
 RATE_LIMIT_WAIT_SECONDS = 60.0
+QUERY_MAX_ATTEMPTS = 2
+QUERY_RATE_LIMIT_WAIT_SECONDS = 2.0
 RETRYABLE_STATUS = frozenset({429, 500, 502, 503, 504})
 
 InputType = Literal["search_document", "search_query"]
@@ -38,9 +40,17 @@ class Embedder(Protocol):
 
 
 class CohereEmbedder:
-    def __init__(self, api_key: str, client: httpx.Client | None = None) -> None:
+    def __init__(
+        self,
+        api_key: str,
+        client: httpx.Client | None = None,
+        max_attempts: int = MAX_ATTEMPTS,
+        rate_limit_wait: float = RATE_LIMIT_WAIT_SECONDS,
+    ) -> None:
         self._headers = {"Authorization": f"Bearer {api_key}"}
         self._client = client or httpx.Client(timeout=60)
+        self._max_attempts = max_attempts
+        self._rate_limit_wait = rate_limit_wait
 
     def embed(self, texts: list[str], model: str, input_type: InputType) -> list[list[float]]:
         body = {
@@ -50,7 +60,7 @@ class CohereEmbedder:
             "embedding_types": ["float"],
             "output_dimension": settings.embed_dim,
         }
-        for attempt in range(MAX_ATTEMPTS):
+        for attempt in range(self._max_attempts):
             wait = min(BACKOFF_SECONDS * 2**attempt, 30)
             try:
                 response = self._client.post(COHERE_EMBED_URL, headers=self._headers, json=body)
@@ -60,7 +70,9 @@ class CohereEmbedder:
                 if response.status_code not in RETRYABLE_STATUS:
                     break
                 if response.status_code == 429:
-                    wait = _retry_after(response) or RATE_LIMIT_WAIT_SECONDS
+                    wait = min(
+                        _retry_after(response) or RATE_LIMIT_WAIT_SECONDS, self._rate_limit_wait
+                    )
                 log.warning(
                     "embed_retry", attempt=attempt + 1, status=response.status_code, wait=wait
                 )
@@ -80,6 +92,15 @@ class CohereEmbedder:
 @cache
 def get_embedder() -> Embedder:
     return CohereEmbedder(settings.cohere_api_key.get_secret_value())
+
+
+@cache
+def get_query_embedder() -> Embedder:
+    return CohereEmbedder(
+        settings.cohere_api_key.get_secret_value(),
+        max_attempts=QUERY_MAX_ATTEMPTS,
+        rate_limit_wait=QUERY_RATE_LIMIT_WAIT_SECONDS,
+    )
 
 
 def cache_key(text: str, model: str) -> str:

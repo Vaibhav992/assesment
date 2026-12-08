@@ -10,6 +10,7 @@ from app.config import settings
 from app.db import queries
 from app.ingest.pipeline import run_job
 from app.obs.logging import setup_logging
+from app.obs.tracing import shutdown_tracing
 
 POLL_SECONDS = 5
 STALE_LOCK_SECONDS = 600
@@ -49,6 +50,7 @@ def run_worker() -> None:
             worked = False
         if not worked:
             stopping.wait(POLL_SECONDS)
+    shutdown_tracing()
     log.info("worker_stopped")
 
 

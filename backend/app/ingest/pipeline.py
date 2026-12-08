@@ -23,11 +23,12 @@ from app.ingest.clone import shallow_clone
 from app.ingest.embed import ensure_embedded, get_embedder
 from app.ingest.errors import IngestError
 from app.ingest.extractors.dependencies import Dependency, extract_dependencies
-from app.ingest.extractors.routes import Route, extract_routes
+from app.ingest.extractors.routes import Mount, Route, apply_mounts, extract_mounts, extract_routes
 from app.ingest.filters import SkipFile, language_of, read_source, skip_reason, tracked_files
 from app.ingest.syntax import parse
 from app.ingest.tokenize import search_terms
 from app.ingest.validate import parse_repo_url
+from app.obs.tracing import Trace
 
 STEP_RETRIES = 2
 RETRY_BACKOFF_SECONDS = 2.0
@@ -111,11 +112,14 @@ def step_filter_redact(ws: Workspace) -> str:
 
 
 def step_chunk_extract(ws: Workspace) -> str:
+    mounts: list[Mount] = []
     for f in ws.scan.files:
         tree = parse(f.path, f.language, f.text)
         ws.chunks += chunk_file(f.path, f.text, tree)
         ws.routes += extract_routes(f.path, f.language, tree)
+        mounts += extract_mounts(f.language, tree)
         ws.dependencies += extract_dependencies(f.path, f.text)
+    ws.routes = apply_mounts(ws.routes, mounts)
     return (
         f"{len(ws.chunks)} chunks, {len(ws.routes)} endpoints, {len(ws.dependencies)} dependencies"
     )
@@ -208,6 +212,14 @@ STEPS: list[tuple[str, Callable[[Workspace], str]]] = [
     ("ready", step_ready),
 ]
 STEP_NAMES = [name for name, _ in STEPS]
+STEP_TRACE: dict[str, dict[str, Any]] = {
+    "clone": {"name": "clone-repository", "as_type": "tool"},
+    "filter_redact": {"name": "redact-secrets", "as_type": "guardrail"},
+    "chunk_extract": {"name": "chunk-and-extract", "as_type": "span"},
+    "embed": {"name": "embed-chunks", "as_type": "embedding", "model": settings.embed_doc_model},
+    "ready": {"name": "store-index", "as_type": "span"},
+}
+CRASHED_MESSAGE = "Indexing failed unexpectedly. Please try again later."
 
 
 def run_job(job_id: uuid.UUID) -> None:
@@ -217,21 +229,33 @@ def run_job(job_id: uuid.UUID) -> None:
     job_log = log.bind(job_id=str(job_id), repo=repo_url)
     job_log.info("ingest_started")
     queries.reset_steps(job_id, STEP_NAMES)
+    trace = Trace(
+        "index-repository",
+        input={"repo": repo_url},
+        metadata={"job_id": str(job_id), "repo_id": str(repo_id)},
+    )
+    failure: str | None = None
 
     with tempfile.TemporaryDirectory(prefix="codeatlas-", ignore_cleanup_errors=True) as tmp:
         ws = Workspace(job_id, repo_id, repo_url, Path(tmp) / "repo")
         for name, step in STEPS:
             queries.update_step(job_id, name, {"state": "running"})
             started = time.monotonic()
-            try:
-                detail = _run_with_retries(name, step, ws, job_log)
-            except IngestError as exc:
-                job_log.warning("ingest_failed", step=name, error=exc.message)
-                queries.fail_job(job_id, exc.message)
-                return
-            except Exception:
-                job_log.exception("ingest_crashed", step=name)
-                queries.fail_job(job_id, "Indexing failed unexpectedly. Please try again later.")
+            with trace.span(**STEP_TRACE[name]) as span:
+                try:
+                    detail = _run_with_retries(name, step, ws, job_log)
+                    span.update(output=detail)
+                except IngestError as exc:
+                    job_log.warning("ingest_failed", step=name, error=exc.message)
+                    failure = exc.message
+                except Exception:
+                    job_log.exception("ingest_crashed", step=name)
+                    failure = CRASHED_MESSAGE
+                if failure:
+                    span.update(level="ERROR", status_message=failure)
+            if failure:
+                queries.fail_job(job_id, failure)
+                trace.end(level="ERROR", status_message=failure)
                 return
             duration_ms = int((time.monotonic() - started) * 1000)
             queries.update_step(
@@ -240,6 +264,14 @@ def run_job(job_id: uuid.UUID) -> None:
             job_log.info("ingest_step_done", step=name, detail=detail, duration_ms=duration_ms)
 
     queries.finish_job(job_id)
+    trace.end(
+        output={
+            "files": len(ws.scan.files),
+            "chunks": len(ws.chunks),
+            "skipped": dict(ws.scan.skipped),
+            "secrets_redacted": sum(ws.scan.redacted.values()),
+        }
+    )
     job_log.info(
         "ingest_finished",
         files=len(ws.scan.files),

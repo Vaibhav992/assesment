@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { api } from "@/lib/api/client";
 import type { Repo } from "@/lib/api/contract";
 import { IconButton } from "@/components/ui/IconButton";
 import { ModKbd, useModKey } from "@/components/ui/Kbd";
@@ -34,23 +33,10 @@ export function Wordmark() {
   );
 }
 
-export function MockBadge() {
-  if (api.mode !== "mock") return null;
-  return (
-    <span
-      title="Answers, files and timings come from bundled spring-petclinic fixtures. Set NEXT_PUBLIC_API_MODE=live to use the backend."
-      className="inline-flex h-5.5 shrink-0 items-center rounded-full border border-dashed border-line2 px-2 text-meta whitespace-nowrap text-fg3 max-[767px]:hidden"
-    >
-      Mock data
-    </span>
-  );
-}
-
 export function PlainHeader() {
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line bg-pane px-3">
       <Wordmark />
-      <MockBadge />
       <div className="flex-1" />
       <ThemeToggle />
     </header>
@@ -166,7 +152,6 @@ export function TopBar({
       ) : (
         <Skeleton className="h-4 w-56" />
       )}
-      <MockBadge />
       <div className="min-w-2 flex-1" />
       <button
         ref={paletteTrigger}

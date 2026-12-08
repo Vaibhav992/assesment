@@ -203,7 +203,7 @@ export function Workspace({ repoId }: { repoId: string }) {
   }
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden max-[899px]:h-auto max-[899px]:min-h-dvh max-[899px]:overflow-visible">
+    <div className="relative flex h-dvh flex-col overflow-hidden max-[899px]:h-auto max-[899px]:min-h-dvh max-[899px]:overflow-visible">
       <a
         href="#prompt"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:border focus:border-acc focus:bg-pane focus:px-3 focus:py-1.5 focus:text-ui"
@@ -249,6 +249,7 @@ export function Workspace({ repoId }: { repoId: string }) {
         <main className="flex min-h-0 min-w-0 flex-1 flex-col max-[899px]:min-h-[70dvh]">
           <Thread
             repo={repo}
+            tree={tree}
             endpoints={endpoints}
             dependencies={dependencies}
             turns={turns}
@@ -296,6 +297,11 @@ export function Workspace({ repoId }: { repoId: string }) {
                 )
               }
               onClose={toggleInspector}
+              onAsk={
+                promptBlock(repo) === null && !streaming
+                  ? (question) => void ask(question)
+                  : undefined
+              }
             />
           </aside>
         )}

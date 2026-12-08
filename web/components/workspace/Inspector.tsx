@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api/client";
 import type { FileSlice } from "@/lib/api/client";
 import type { Repo } from "@/lib/api/contract";
-import { buttonClass } from "@/components/ui/Button";
+import { Button, buttonClass } from "@/components/ui/Button";
 import { rangeLabel } from "@/components/ui/CitationPill";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { IconButton } from "@/components/ui/IconButton";
@@ -199,18 +199,29 @@ function CodeView({
   );
 }
 
+function questionAbout(target: Target) {
+  if (target.question) return target.question;
+  if (!target.range) return `Explain what ${target.path} does.`;
+  const [start, end] = target.range;
+  return start === end
+    ? `Explain the code around line ${start} of ${target.path}.`
+    : `Explain what lines ${start}-${end} of ${target.path} do.`;
+}
+
 export function Inspector({
   repo,
   target,
   group,
   onSelect,
   onClose,
+  onAsk,
 }: {
   repo: Repo | null;
   target: Target | null;
   group: Target[];
   onSelect: (target: Target) => void;
   onClose: () => void;
+  onAsk?: (question: string) => void;
 }) {
   const [snippet, setSnippet] = useState<{ key: string; text: string } | null>(
     null,
@@ -337,6 +348,16 @@ export function Inspector({
             <ExternalIcon />
             <span className="sr-only">(opens in a new tab)</span>
           </a>
+          {onAsk && (
+            <Button onClick={() => onAsk(questionAbout(target))}>
+              Ask about{" "}
+              {target.question
+                ? target.label
+                : target.range
+                  ? "these lines"
+                  : "this file"}
+            </Button>
+          )}
         </div>
       </div>
       <CodeView

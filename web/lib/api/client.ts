@@ -8,7 +8,6 @@ import type {
   TreeNode,
 } from "./contract";
 import { ApiError, liveApi } from "./live";
-import { mockApi } from "./mock";
 
 export interface FileSlice {
   path: string;
@@ -17,7 +16,6 @@ export interface FileSlice {
 }
 
 export interface Api {
-  mode: "mock" | "live";
   createRepo(url: string): Promise<{ repo: Repo; job: IngestJob }>;
   getRepo(id: string): Promise<Repo>;
   getJob(id: string): Promise<IngestJob>;
@@ -36,5 +34,4 @@ export interface Api {
 
 export { ApiError };
 
-export const api: Api =
-  process.env.NEXT_PUBLIC_API_MODE === "live" ? liveApi : mockApi;
+export const api: Api = liveApi;

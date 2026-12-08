@@ -41,6 +41,7 @@ test-results/
 # All .md files except README.md
 *.md
 !README.md
+!backend/app/answer/prompts/*.md
 
 # Claude
 .claude/

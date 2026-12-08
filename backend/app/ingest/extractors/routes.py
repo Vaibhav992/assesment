@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
+from pathlib import PurePosixPath
 
 from tree_sitter import Node, Tree
 
@@ -18,6 +19,8 @@ SPRING_MAPPINGS: dict[str, str | None] = {
 HTTP_VERBS = ("get", "post", "put", "delete", "patch")
 SPRING_METHOD = re.compile(r"\b(GET|POST|PUT|DELETE|PATCH|HEAD|OPTIONS)\b")
 EXPRESS_OBJECT = re.compile(r"(?:app|server|\w*[Rr]outer)")
+PREFIX_KEYWORDS = ("prefix", "url_prefix")
+MOUNT_METHODS = ("include_router", "register_blueprint")
 
 
 @dataclass(frozen=True)
@@ -27,6 +30,14 @@ class Route:
     handler: str
     file: str
     line: int
+    owner: str = field(default="", compare=False)
+
+
+@dataclass(frozen=True)
+class Mount:
+    module: str
+    owner: str
+    prefix: str
 
 
 def extract_routes(path: str, language: str | None, tree: Tree | None) -> list[Route]:
@@ -106,6 +117,7 @@ def _java_strings(node: Node | None) -> list[str]:
 
 def _python(path: str, root: Node) -> list[Route]:
     routes: list[Route] = []
+    prefixes = _router_prefixes(root)
     for decorated in nodes_of_type(root, {"decorated_definition"}):
         definition = decorated.child_by_field_name("definition")
         handler = text_of(definition.child_by_field_name("name")) if definition else ""
@@ -128,8 +140,61 @@ def _python(path: str, root: Node) -> list[Route]:
             route = _python_string(first)
             if route.startswith("/"):
                 line = decorator.start_point.row + 1
-                routes.extend(Route(verb, route, handler, path, line) for verb in verbs)
+                owner = text_of(function.child_by_field_name("object"))
+                route = prefixes.get(owner, "") + route
+                routes.extend(Route(verb, route, handler, path, line, owner) for verb in verbs)
     return routes
+
+
+def _router_prefixes(root: Node) -> dict[str, str]:
+    prefixes: dict[str, str] = {}
+    for assignment in nodes_of_type(root, {"assignment"}):
+        left = assignment.child_by_field_name("left")
+        right = assignment.child_by_field_name("right")
+        arguments = right.child_by_field_name("arguments") if right is not None else None
+        if left is not None and arguments is not None:
+            prefix = _prefix_argument(arguments)
+            if prefix:
+                prefixes[text_of(left)] = prefix
+    return prefixes
+
+
+def _prefix_argument(arguments: Node) -> str:
+    for keyword in PREFIX_KEYWORDS:
+        values = _keyword_strings(arguments, keyword)
+        if values and values[0].startswith("/"):
+            return values[0].rstrip("/")
+    return ""
+
+
+def extract_mounts(language: str | None, tree: Tree | None) -> list[Mount]:
+    if tree is None or language != "python":
+        return []
+    mounts: list[Mount] = []
+    for call in nodes_of_type(tree.root_node, {"call"}):
+        function = call.child_by_field_name("function")
+        arguments = call.child_by_field_name("arguments")
+        if function is None or function.type != "attribute" or arguments is None:
+            continue
+        if text_of(function.child_by_field_name("attribute")) not in MOUNT_METHODS:
+            continue
+        target = arguments.named_children[0] if arguments.named_children else None
+        prefix = _prefix_argument(arguments)
+        if target is None or target.type != "attribute" or not prefix:
+            continue
+        module = text_of(target.child_by_field_name("object")).rsplit(".", 1)[-1]
+        mounts.append(Mount(module, text_of(target.child_by_field_name("attribute")), prefix))
+    return mounts
+
+
+def apply_mounts(routes: list[Route], mounts: list[Mount]) -> list[Route]:
+    prefixes = {(m.module, m.owner): m.prefix for m in mounts}
+    return [
+        replace(r, path=prefix + r.path)
+        if (prefix := prefixes.get((PurePosixPath(r.file).stem, r.owner)))
+        else r
+        for r in routes
+    ]
 
 
 def _python_string(node: Node | None) -> str:

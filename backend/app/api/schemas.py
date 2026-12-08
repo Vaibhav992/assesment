@@ -83,6 +83,12 @@ class DependencyOut(CamelModel):
     file: str
 
 
+class FileSliceOut(CamelModel):
+    path: str
+    start_line: int
+    lines: list[str]
+
+
 class CreateRepoOut(CamelModel):
     repo: RepoOut
     job: JobOut

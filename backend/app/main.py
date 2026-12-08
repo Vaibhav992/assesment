@@ -9,12 +9,14 @@ import structlog
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from slowapi.errors import RateLimitExceeded
 from starlette.exceptions import HTTPException
 
-from app.api import health, repos
+from app.api import ask, feedback, health, repos
 from app.config import settings
 from app.db.session import engine
 from app.obs.logging import setup_logging
+from app.obs.tracing import get_langfuse, shutdown_tracing
 
 QUIET_PATHS = frozenset({"/healthz"})
 
@@ -24,8 +26,9 @@ log = structlog.get_logger()
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     setup_logging(settings.log_level)
-    log.info("api_started")
+    log.info("api_started", tracing=get_langfuse() is not None)
     yield
+    shutdown_tracing()
     engine.dispose()
     log.info("api_stopped")
 
@@ -36,7 +39,14 @@ def error_response(request: Request, status: int, message: str) -> JSONResponse:
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="CodeAtlas", version="0.1.0", lifespan=lifespan, redoc_url=None)
+    app = FastAPI(
+        title="CodeAtlas",
+        version="0.1.0",
+        lifespan=lifespan,
+        redoc_url=None,
+        telemetry={"tracing": False},
+    )
+    app.state.limiter = ask.limiter
 
     @app.middleware("http")
     async def request_context(
@@ -63,6 +73,10 @@ def create_app() -> FastAPI:
     async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
         return error_response(request, exc.status_code, str(exc.detail))
 
+    @app.exception_handler(RateLimitExceeded)
+    async def rate_limited(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+        return error_response(request, 429, "Too many questions. Wait a minute and try again.")
+
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
         first = exc.errors()[0]
@@ -79,6 +93,8 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(repos.router)
+    app.include_router(ask.router)
+    app.include_router(feedback.router)
     return app
 
 

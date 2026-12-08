@@ -1,20 +1,25 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { Dependency, Endpoint, Repo } from "@/lib/api/contract";
+import type { Dependency, Endpoint, Repo, TreeNode } from "@/lib/api/contract";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { TurnView } from "./Answer";
+import { Atlas } from "./Atlas";
 import { shortSha } from "./TopBar";
 import type { Target, Turn } from "./types";
 
 function Overview({
   repo,
+  tree,
   endpoints,
   dependencies,
+  onOpen,
 }: {
   repo: Repo | null;
+  tree: TreeNode | null;
   endpoints: Endpoint[] | null;
   dependencies: Dependency[] | null;
+  onOpen: (target: Target, group: Target[]) => void;
 }) {
   const name = repo?.fullName.split("/").pop();
   const facts = repo
@@ -56,12 +61,21 @@ function Overview({
           ))}
         </dl>
       )}
+      {repo && (
+        <Atlas
+          tree={tree}
+          endpoints={endpoints}
+          dependencies={dependencies}
+          onOpen={onOpen}
+        />
+      )}
     </div>
   );
 }
 
 export function Thread({
   repo,
+  tree,
   endpoints,
   dependencies,
   turns,
@@ -71,6 +85,7 @@ export function Thread({
   onRate,
 }: {
   repo: Repo | null;
+  tree: TreeNode | null;
   endpoints: Endpoint[] | null;
   dependencies: Dependency[] | null;
   turns: Turn[];
@@ -101,14 +116,16 @@ export function Thread({
         stick.current =
           element.scrollHeight - element.scrollTop - element.clientHeight < 96;
       }}
-      className="min-h-0 flex-1 overflow-y-auto max-[899px]:overflow-visible"
+      className="relative min-h-0 flex-1 overflow-y-auto max-[899px]:overflow-visible"
     >
       <div className="mx-auto max-w-[760px] px-6 max-[599px]:px-4">
         {turns.length === 0 ? (
           <Overview
             repo={repo}
+            tree={tree}
             endpoints={endpoints}
             dependencies={dependencies}
+            onOpen={onSelect}
           />
         ) : (
           turns.map((turn) => (

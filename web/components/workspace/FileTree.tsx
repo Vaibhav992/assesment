@@ -267,7 +267,7 @@ export function FileTree({
         <div
           role="tree"
           aria-label="Repository files"
-          className="min-h-0 flex-1 overflow-y-auto py-1"
+          className="relative min-h-0 flex-1 overflow-y-auto py-1"
         >
           {rows.map((row, index) => {
             const count = heat.get(row.path);

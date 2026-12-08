@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Iterator
-from typing import Annotated
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -13,11 +13,12 @@ from app.api.schemas import (
     CreateRepoOut,
     DependencyOut,
     EndpointOut,
+    FileSliceOut,
     JobOut,
     RepoOut,
 )
 from app.db import queries
-from app.db.models import Dependency, Endpoint, IngestJob, Repo
+from app.db.models import Chunk, Dependency, Endpoint, File, IngestJob, Repo
 from app.db.session import SessionLocal
 from app.ingest.pipeline import STEP_NAMES
 from app.ingest.validate import InvalidRepoUrl, parse_repo_url
@@ -111,3 +112,58 @@ def get_job(job_id: uuid.UUID, db: Db) -> JobOut:
     if job is None:
         raise HTTPException(404, "Job not found.")
     return JobOut.of(job)
+
+
+@router.get("/repos/{repo_id}/tree")
+def get_tree(repo_id: uuid.UUID, db: Db) -> dict[str, Any]:
+    _repo_or_404(db, repo_id)
+    root: dict[str, Any] = {"path": "", "name": "", "kind": "dir", "children": []}
+    for path in db.scalars(select(File.path).where(File.repo_id == repo_id)):
+        node = root
+        parts = path.split("/")
+        for index, part in enumerate(parts):
+            child_path = "/".join(parts[: index + 1])
+            child = next((c for c in node["children"] if c["path"] == child_path), None)
+            if child is None:
+                child = {"path": child_path, "name": part, "kind": "file"}
+                if index < len(parts) - 1:
+                    child.update(kind="dir", children=[])
+                node["children"].append(child)
+            node = child
+    _sort_tree(root)
+    return root
+
+
+def _sort_tree(node: dict[str, Any]) -> None:
+    children = node.get("children")
+    if children is None:
+        return
+    children.sort(key=lambda c: (c["kind"] != "dir", c["name"].lower()))
+    for child in children:
+        _sort_tree(child)
+
+
+@router.get("/repos/{repo_id}/file", response_model=FileSliceOut)
+def get_file(
+    repo_id: uuid.UUID,
+    db: Db,
+    path: Annotated[str, Query(min_length=1, max_length=2048)],
+    start: Annotated[int | None, Query(ge=1)] = None,
+    end: Annotated[int | None, Query(ge=1)] = None,
+) -> FileSliceOut:
+    _repo_or_404(db, repo_id)
+    rows = db.execute(
+        select(Chunk.start_line, Chunk.content)
+        .where(Chunk.repo_id == repo_id, Chunk.path == path)
+        .order_by(Chunk.start_line)
+    ).all()
+    if not rows:
+        raise HTTPException(404, "This file has no indexed content.")
+    total = max(row.start_line + row.content.count("\n") for row in rows)
+    lines = [""] * total
+    for row in rows:
+        for offset, line in enumerate(row.content.split("\n")):
+            lines[row.start_line - 1 + offset] = line
+    first = min(start or 1, total)
+    last = max(first, min(end or total, total))
+    return FileSliceOut(path=path, start_line=first, lines=lines[first - 1 : last])

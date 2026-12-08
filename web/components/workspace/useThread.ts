@@ -12,6 +12,7 @@ export function useThread(
   onCitations: (turn: Turn, citations: Citation[]) => void,
 ) {
   const [turns, setTurns] = useState<Turn[]>([]);
+  const [sessionId] = useState(() => crypto.randomUUID());
   const turnsRef = useRef(turns);
   const controller = useRef<AbortController | null>(null);
   const citationsHandler = useRef(onCitations);
@@ -55,7 +56,7 @@ export function useThread(
       controller.current = abort;
       try {
         for await (const event of api.ask(
-          { repoId, question: text, history },
+          { repoId, question: text, history, sessionId },
           abort.signal,
         )) {
           if (event.type === "sources") {
@@ -107,7 +108,7 @@ export function useThread(
         if (controller.current === abort) controller.current = null;
       }
     },
-    [repoId, update],
+    [repoId, sessionId, update],
   );
 
   const stop = useCallback(() => controller.current?.abort(), []);
