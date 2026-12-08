@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.db.models import IngestJob, Repo
@@ -59,6 +59,11 @@ def update_step(job_id: uuid.UUID, name: str, changes: dict[str, Any]) -> None:
         job = db.get_one(IngestJob, job_id, with_for_update=True)
         job.steps = [{**step, **changes} if step["name"] == name else step for step in job.steps]
         job.locked_at = func.now()
+
+
+def heartbeat(job_id: uuid.UUID) -> None:
+    with SessionLocal.begin() as db:
+        db.execute(update(IngestJob).where(IngestJob.id == job_id).values(locked_at=func.now()))
 
 
 def fail_job(job_id: uuid.UUID, message: str) -> None:

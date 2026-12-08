@@ -6,6 +6,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.schemas import (
@@ -21,7 +22,7 @@ from app.db import queries
 from app.db.models import Chunk, Dependency, Endpoint, File, IngestJob, Repo
 from app.db.session import SessionLocal
 from app.ingest.pipeline import STEP_NAMES
-from app.ingest.validate import InvalidRepoUrl, parse_repo_url
+from app.ingest.validate import InvalidRepoUrl, RepoRef, parse_repo_url
 
 ACTIVE_STATUSES = ("indexing", "indexed")
 
@@ -44,12 +45,16 @@ def create_repo(body: CreateRepoIn, db: Db) -> CreateRepoOut:
         ref = parse_repo_url(body.url)
     except InvalidRepoUrl as exc:
         raise HTTPException(422, str(exc)) from exc
+    try:
+        return _start_indexing(db, ref)
+    except IntegrityError:
+        db.rollback()
+        return _start_indexing(db, ref)
 
+
+def _start_indexing(db: Session, ref: RepoRef) -> CreateRepoOut:
     repo = db.scalars(
-        select(Repo)
-        .where(func.lower(Repo.full_name) == ref.full_name.lower())
-        .order_by(Repo.created_at.desc())
-        .limit(1)
+        select(Repo).where(func.lower(Repo.full_name) == ref.full_name.lower()).with_for_update()
     ).first()
     if repo is not None and repo.status in ACTIVE_STATUSES:
         existing = queries.latest_job(db, repo.id)

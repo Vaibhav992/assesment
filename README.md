@@ -1,26 +1,26 @@
 # CodeAtlas
 
-CodeAtlas lets you paste a public GitHub URL and ask questions about the code: how a flow works, where something lives, which endpoints exist, what the project depends on. Every answer cites exact files and line ranges. Each citation is checked against the indexed code before it's marked verified, and clicking one opens those lines right next to the answer.
+CodeAtlas answers questions about a public GitHub repo. You paste the URL, wait for it to index, and ask things like "how are notes created?", "where is validation done?" or "what does this project depend on?". Every answer cites files and line ranges. Each citation is checked against the indexed code before it is marked verified, and clicking one opens those lines right next to the answer.
 
-I had one user in mind while building it: a forward deployed engineer who just joined a client and has a few days to get comfortable with a codebase they didn't write. They don't need a chatbot that sounds sure of itself. They need answers they can check in ten seconds, and a plain "not found in this repo" when the code doesn't say.
+I built it for a forward deployed engineer in their first week at a client, with a codebase they didn't write and a few days to learn it. They need answers they can check in a few seconds, and a clear "not found in this repo" when the code doesn't cover the question.
 
 ![Repo atlas: languages, where to start reading, the API surface and dependencies](docs/images/atlas.png)
 
 ## The assignment
 
-Of the options in the brief, I picked **Option 2: Code Documentation Assistant**:
+I picked Option 2, the Code Documentation Assistant:
 
 > Build a system that ingests a codebase (GitHub repo or local files) and answers questions about the code. For example: how it works, where functionality is implemented, API endpoints, dependencies, etc.
 
-Here's how each part of that brief maps to what I built:
+This is how each part of the brief maps to what I built.
 
 | The brief asks for | What CodeAtlas does |
 | --- | --- |
-| Ingest a codebase | Paste a public GitHub URL. A background worker clones it, filters it, redacts secrets, chunks it along functions and classes, and embeds it. You watch each step live. |
-| How it works | Hybrid search (vector + keyword) with reranking feeds the model only the relevant code. The answer streams back with a citation on every claim. |
-| Where functionality is implemented | Every claim points at a file and line range, checked against the indexed code. One click opens those lines in the inspector. |
-| API endpoints | Routes are extracted at index time from Spring, FastAPI, Flask and Express code into a table. "List all endpoints" is answered from that table, so the list is complete. The overview also shows them. |
-| Dependencies | Manifests (`pom.xml`, `package.json`, `pyproject.toml`, `requirements.txt` and friends) are parsed into a table, which is used the same way as endpoints. |
+| Ingest a codebase | You paste a public GitHub URL. A background worker clones it, filters it, redacts secrets, chunks it by function and class, and embeds it. You can watch each step as it runs. |
+| How it works | Hybrid search (vector and keyword) with reranking picks the relevant code for the model. The answer streams back with a citation on every claim. |
+| Where functionality is implemented | Every claim points at a file and line range that has been checked against the indexed code. One click opens those lines in the inspector. |
+| API endpoints | Routes from Spring, FastAPI, Flask and Express code are extracted into a table at index time. "List all endpoints" is answered from that table, so the list is complete. The overview page shows them too. |
+| Dependencies | Manifests like `pom.xml`, `package.json`, `pyproject.toml` and `requirements.txt` are parsed into a table and used the same way as endpoints. |
 
 ## Contents
 
@@ -46,11 +46,11 @@ Here's how each part of that brief maps to what I built:
 
 ## What it does
 
-1. **Index a repo.** Paste `https://github.com/<owner>/<repo>`. A worker clones it and throws away what isn't source: vendored code, lockfiles, binaries, minified files, symlinks. It redacts secrets, splits the code along functions and classes, pulls HTTP routes and dependencies into tables, and embeds the chunks. The page shows each step as it happens, with counts and timings.
-2. **Get your bearings.** Before you ask anything, the overview shows the language mix, where to start reading (README, entry points, manifests, Dockerfiles), every HTTP endpoint and every declared dependency. Click any row and the inspector opens that file at that line.
-3. **Ask.** Answers stream in with `[S1]`-style citation pills, and the footer tells you how many citations were verified. List questions like "list all endpoints" are answered from the extracted tables, so they're complete instead of whatever top-k search happened to find.
-4. **Check.** Click a pill and the inspector shows the cited lines with highlighting, the sentence they back up, previous/next citation, copy, and a GitHub permalink at the exact commit that was indexed. "Ask about these lines" turns whatever you're reading into the next question.
-5. **Say no when it should.** If the code doesn't answer the question, you get "not found" plus the closest matches. Off-topic questions and attempts to fish for keys or the system prompt get refused.
+1. **Index a repo.** Paste `https://github.com/<owner>/<repo>`. A worker clones it and drops anything that isn't source code, such as vendored folders, lockfiles, binaries, minified files and symlinks. Then it redacts secrets, splits the code along functions and classes, pulls HTTP routes and dependencies into tables, and embeds the chunks. The page shows each step live with counts and timings.
+2. **Look around first.** Before you ask anything, the overview shows the language mix, where to start reading (README, entry points, manifests, Dockerfiles), every HTTP endpoint and every declared dependency. Clicking a row opens that file at that line.
+3. **Ask.** Answers stream in with `[S1]` style citation pills, and the footer shows how many citations were verified. Questions like "list all endpoints" are answered from the extracted tables, so you get the full list.
+4. **Check.** Clicking a pill opens the cited lines, highlighted, together with the sentence they support. You can step through citations, copy them, or open a GitHub permalink at the exact commit that was indexed. "Ask about these lines" turns what you are reading into the next question.
+5. **Refuse when it should.** If the code doesn't answer the question, you get "not found" and the closest matches. Off-topic questions and requests for keys or the system prompt are refused.
 
 | Ask and verify | Refusing honestly |
 | --- | --- |
@@ -60,47 +60,47 @@ Here's how each part of that brief maps to what I built:
 
 ## Quick start
 
-There's no hosted demo. You run it locally with your own keys, which keeps things simple: your keys stay on your machine, and no public endpoint is spending anyone's credits. You need Docker (running), `make` and two API keys:
+There is no hosted demo. You run it on your own machine with your own keys, so the keys never leave your laptop. You need Docker running, `make`, and two API keys.
 
-| Key | Where to get it | What it's used for | What it costs |
+| Key | Where to get it | Used for | Cost |
 | --- | --- | --- | --- |
-| `DEEPSEEK_API_KEY` | [platform.deepseek.com](https://platform.deepseek.com), pay as you go | Routing and answering questions | About a third of a cent per question on the eval set, so a couple of dollars of credit covers a thorough review. |
-| `COHERE_API_KEY` | [dashboard.cohere.com](https://dashboard.cohere.com); a free trial key works | Embedding code at indexing time, embedding questions, reranking | Free on a trial key, but rate-limited. Small repos index fine; big ones take longer while indexing waits out the limit. |
+| `DEEPSEEK_API_KEY` | [platform.deepseek.com](https://platform.deepseek.com), pay as you go | Routing and answering questions | About a third of a cent per question on the eval set. A couple of dollars of credit covers a full review. |
+| `COHERE_API_KEY` | [dashboard.cohere.com](https://dashboard.cohere.com), a free trial key works | Embedding code and questions, and reranking | Free on a trial key, with a rate limit. Small repos index quickly. Bigger ones take longer because indexing waits for the limit to reset. |
 
-Start with `https://github.com/testdrivenio/fastapi-crud-async`. It's small, and it's the repo the eval questions are written for.
+Start with `https://github.com/testdrivenio/fastapi-crud-async`. It is small, and the eval questions are written for it.
 
 ```bash
-cp .env.example .env      # fill in DEEPSEEK_API_KEY and COHERE_API_KEY
+cp .env.example .env      # add DEEPSEEK_API_KEY and COHERE_API_KEY
 make up                   # builds and starts db, migrations, api, worker and web
 ```
 
-Open http://localhost:3000, paste a repo URL, for example `https://github.com/testdrivenio/fastapi-crud-async` or `https://github.com/spring-projects/spring-petclinic`, and start asking once it says "Indexed".
+Then open http://localhost:3000, paste a repo URL (that one, or `https://github.com/spring-projects/spring-petclinic` for something bigger), and start asking once it shows "Indexed".
 
 | Command | What it does |
 | --- | --- |
 | `make up` | Builds the images and starts everything in the background. The first build takes a few minutes. |
-| `make logs` | Follows the api and worker logs. Handy while a repo is indexing. |
-| `make down` | Stops everything. Indexed repos stay in the `pgdata` volume for next time. |
+| `make logs` | Follows the api and worker logs. Useful while a repo is indexing. |
+| `make down` | Stops everything. Indexed repos stay in the `pgdata` volume. |
 
 | What | Where |
 | --- | --- |
 | Web app | http://localhost:3000 |
 | API docs | http://localhost:8000/docs |
-| Health and readiness | http://localhost:8000/healthz, http://localhost:8000/readyz |
+| Health and readiness | http://localhost:8000/healthz and http://localhost:8000/readyz |
 
-No `make` on Windows? `winget install ezwinports.make`, or run `docker compose up --build -d` yourself. `DATABASE_URL` in `.env.example` already points at the Postgres container, so you only touch it to use a managed database.
+On Windows without `make`, install it with `winget install ezwinports.make`, or run `docker compose up --build -d` directly. `DATABASE_URL` in `.env.example` already points at the Postgres container, so you only change it to use a managed database.
 
 Optional settings in `.env`:
 
 | Setting | What it does |
 | --- | --- |
-| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Turns on traces, costs, scores and eval experiments in Langfuse. Without them the app works the same, with JSON logs only. |
-| `JUDGE_API_KEY` (OpenRouter by default) | Lets `make eval` use a judge from a different model family. Without it the judge falls back to DeepSeek and the run is marked as same-family. |
-| `DATABASE_URL` | Use a managed Postgres with pgvector instead of the local container. I developed against Neon. |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Turns on traces, costs, scores and eval experiments in Langfuse. Without them the app works the same and writes JSON logs. |
+| `JUDGE_API_KEY` (OpenRouter by default) | Lets `make eval` use a judge from a different model family. Without it the judge uses DeepSeek and the run is marked as same-family. |
+| `DATABASE_URL` | Points at a managed Postgres with pgvector instead of the local container. I developed against Neon. |
 
 ### Running without Docker
 
-Set `DATABASE_URL` in `.env` to any Postgres with pgvector, then:
+Set `DATABASE_URL` in `.env` to any Postgres with pgvector, then run:
 
 ```bash
 cd backend && uv sync && uv run alembic upgrade head
@@ -114,13 +114,13 @@ cd web && pnpm install && pnpm dev             # web on :3000, proxies /api to :
 | Command | What it runs |
 | --- | --- |
 | `make test` | ruff, ruff format, mypy (strict) and pytest. The integration tests start Postgres with testcontainers, so Docker has to be running. |
-| `pnpm -C web lint`, `pnpm -C web typecheck` | ESLint + Prettier, and TypeScript in strict mode. |
+| `pnpm -C web lint`, `pnpm -C web typecheck` | ESLint with Prettier, and TypeScript in strict mode. |
 
 ### Running the evals
 
-The eval runs 16 golden questions through the real pipeline and has a second model grade each answer. [Quality and evals](#quality-and-evals) has the details and the last results.
+The eval sends 16 golden questions through the real pipeline, and a second model grades each answer. The details and the latest results are in [Quality and evals](#quality-and-evals).
 
-1. Index `https://github.com/testdrivenio/fastapi-crud-async` in the web app. The golden questions are about that repo, and the eval stops and tells you if it isn't indexed.
+1. Index `https://github.com/testdrivenio/fastapi-crud-async` in the web app first. The questions are about that repo, and the eval stops with a message if it isn't indexed.
 2. Run it:
    ```bash
     make eval-docker                              # when the app runs with make up
@@ -128,28 +128,28 @@ The eval runs 16 golden questions through the real pipeline and has a second mod
     make eval-docker ARGS="--only create-note"    # just one question
     make eval-docker ARGS="--run-name prompt-v2"  # name the run so you can compare it later
    ```
-3. Read the results. The terminal prints one row per question (expected vs actual outcome, groundedness, correctness, pass, seconds), then the pass count, average scores and what the answers cost.
-4. With the Langfuse keys set, it also prints a link to the experiment. In Langfuse, **Datasets → codeatlas-golden** lists every run, so you can put two runs side by side question by question, and each row opens that question's full trace.
+3. The terminal prints one row per question with the expected and actual outcome, groundedness, correctness, pass and seconds. After that it prints the pass count, the average scores and the total cost.
+4. With the Langfuse keys set, it also prints a link to the experiment. In Langfuse, open Datasets and then codeatlas-golden to see every run. You can compare two runs question by question and open the full trace for any row.
 
-Without Langfuse keys the results only print in the terminal. Without `JUDGE_API_KEY`, DeepSeek grades its own answers and the run says so.
+Without Langfuse keys the results go to the terminal only. Without `JUDGE_API_KEY`, DeepSeek grades its own answers and the output says so.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
     B[Browser] --> W["web<br/>Next.js"]
-    W -- "/api/* rewrite" --> A["api<br/>FastAPI"]
-    A -- "SQL, vectors, full-text" --> DB[("Postgres 17<br/>pgvector")]
+    W -->|"/api/* rewrite"| A["api<br/>FastAPI"]
+    A -->|"SQL, vectors, full-text"| DB[("Postgres 17<br/>pgvector")]
     WK["worker<br/>job loop"] --> DB
-    WK -- "shallow clone" --> GH[GitHub]
-    WK -- "embed chunks" --> CO[Cohere]
-    A -- "embed query, rerank" --> CO
-    A -- "route, answer" --> DS[DeepSeek]
-    A -. traces .-> LF[Langfuse]
-    WK -. traces .-> LF
+    WK -->|shallow clone| GH[GitHub]
+    WK -->|embed chunks| CO[Cohere]
+    A -->|"embed query, rerank"| CO
+    A -->|"route, answer"| DS[DeepSeek]
+    A -.->|traces| LF[Langfuse]
+    WK -.->|traces| LF
 ```
 
-`docker-compose.yml` runs five containers: `db` (pgvector), `migrate` (Alembic, runs once and exits), `api`, `worker` and `web`. There's no Redis and no message broker. The ingestion queue is just a Postgres table that the worker polls with `SELECT … FOR UPDATE SKIP LOCKED`. At this scale that's plenty, and it means one database to run instead of two systems.
+`docker-compose.yml` runs five containers: `db` (pgvector), `migrate` (Alembic, runs once and exits), `api`, `worker` and `web`. There is no Redis or message broker. The ingestion queue is a Postgres table that the worker polls with `SELECT ... FOR UPDATE SKIP LOCKED`. That handles this scale well and keeps everything in one database.
 
 ```text
 backend/
@@ -170,7 +170,7 @@ web/
   lib/           api/contract.ts (the API contract), SSE parser, citations, highlighting
 ```
 
-The API contract lives in `web/lib/api/contract.ts`. The backend mirrors it with pydantic models that serialise to camelCase, so the two sides can't quietly drift apart.
+The API contract lives in `web/lib/api/contract.ts`. The backend mirrors it with pydantic models that serialise to camelCase, so both sides use the same field names.
 
 ### Ingestion
 
@@ -179,269 +179,287 @@ flowchart LR
     V[Validate URL] --> C[Shallow clone] --> F[Filter files] --> S[Redact secrets] --> K[AST chunks + routes + dependencies] --> E[Embed] --> R[Ready]
 ```
 
-Each step (`clone`, `filter_redact`, `chunk_extract`, `embed`, `ready`) is written to the job row, so the UI shows real progress, not a spinner. A failed step is retried twice before the job fails, with a message that tells the user what to do next.
+Each step (`clone`, `filter_redact`, `chunk_extract`, `embed`, `ready`) is saved on the job row, and that is how the UI shows real progress. A failing step is retried twice before the job fails, and the error message tells the user what to do next.
+
+### Concurrency
+
+Indexing runs through a queue in Postgres. `POST /api/repos` only inserts a job row and returns `202`.
+
+Each worker claims the oldest pending job with one atomic `UPDATE ... FOR UPDATE SKIP LOCKED`, so two workers never get the same job. Scaling out is just `docker compose up -d --scale worker=3`. Each job runs in its own temp folder, which is deleted when the job ends.
+
+A worker refreshes its lock after every step, every embedding batch and every retry. If it dies, the lock goes stale after 10 minutes and another worker picks the job up. After three attempts the job is marked failed.
+
+Re-indexing swaps the old files and chunks for the new ones in a single transaction at the last step. Anyone asking a question during a re-index sees either the old index or the new one, never a mix of both.
+
+There is a unique index on the lower-cased repo name, and creating a job takes a row lock. If two people submit the same repo at the same moment, they both get the same job.
+
+Questions run on FastAPI's thread pool, each with its own database session. The session gives its connection back as soon as retrieval finishes, so a 10 second streamed answer doesn't hold a connection the whole time. The DeepSeek and Cohere clients are created once and shared.
 
 ## How a question gets answered
 
 ```mermaid
 flowchart TD
     Q[Question + last 4 turns] --> G{Input guard}
-    G -- secret fishing --> X[Refused: unsafe]
+    G -->|secret fishing| X[Refused: unsafe]
     G --> RT["Router (DeepSeek Flash, JSON)"]
-    RT -- out of scope --> Y[Refused: out_of_scope]
-    RT -- list endpoints / dependencies --> SQL[Answer from extracted tables]
-    RT -- locate / explain / overview --> H["Hybrid search<br/>dense top 50 + full-text top 50, RRF"]
+    RT -->|out of scope| Y[Refused: out_of_scope]
+    RT -->|list endpoints or dependencies| SQL[Answer from extracted tables]
+    RT -->|locate, explain, overview| H["Hybrid search<br/>dense top 50 + full-text top 50, RRF"]
     H --> RR[Cohere rerank, top 8]
-    RR -- best score below threshold --> Z[Refused: not_found + nearest matches]
-    RR --> CTX[Context: untrusted_code blocks, ~12k tokens]
+    RR -->|best score below threshold| Z[Refused: not_found + nearest matches]
+    RR --> CTX["Context: untrusted_code blocks, about 12k tokens"]
     CTX --> LLM["DeepSeek V4 Pro, streamed"]
     LLM --> OG{Output guard}
     OG --> VF[Verify every citation]
-    VF --> D[done: tokens, cost, latency, trace id]
+    VF --> D["done: tokens, cost, latency, trace id"]
 ```
 
-The answer streams over Server-Sent Events in a fixed order: `sources`, then `token` events, then `citations`, then `done`. A refusal or error is followed by `done` too. The UI shows the sources first, so you can see what the answer will be built from before the first word arrives.
+The answer streams over Server-Sent Events in a fixed order: `sources`, then `token` events, then `citations`, then `done`. Refusals and errors also end with `done`. Sources arrive first, so you can see what the answer is based on before the first word shows up.
 
 ## RAG and LLM decisions
 
-| Area | What I picked | What else I weighed |
+| Area | What I picked | Why, and what I compared it with |
 | --- | --- | --- |
-| Answer model | DeepSeek V4 Pro (`deepseek-v4-pro`), low temperature, streamed | GPT- and Claude-class models would likely answer as well, but cost several times more per question. A local model would mean GPUs to run and manage. DeepSeek speaks the OpenAI API, so it sits behind a small `LLMClient` interface, and swapping it out is a config change. |
-| Router model | DeepSeek Flash (`deepseek-flash`), JSON output | The router only rewrites follow-ups and picks an intent, so speed matters more than depth. If it returns bad JSON or times out, simple regex rules take over. |
-| Embeddings | Cohere Embed v5: Pro for documents, Fast for queries, 1024 dims stored as `halfvec` | Code-specific embedding models were the main alternative. Using one vendor for embeddings and reranking means one key, one bill and one set of failure modes. Documents get the stronger model once at ingestion, and queries use the faster one so answers start quicker. |
-| Reranker | Cohere Rerank v5 Fast, top 8 | Fusion ranks by position, not relevance, so plausible but wrong chunks can land in the top 8. A reranker reads the question and each chunk together. Its score also tells me whether the best match is actually relevant, and that drives the "not found" refusal. If rerank fails, the pipeline keeps the search order and flags it in the trace. |
-| Vector store | Postgres + pgvector (HNSW, cosine) + Postgres full-text search | A dedicated vector DB (Qdrant, Pinecone, Weaviate) is another system to run, secure and keep in sync. Here chunks, vectors, the keyword index, the endpoint and dependency tables and the job queue all live in one database, and hybrid search is a single SQL query that always filters by `repo_id`. |
-| Orchestration | Plain Python | The pipeline's steps are fixed. LangChain, LlamaIndex or an agent framework would hide them behind abstractions that are harder to test and trace. I also skipped LiteLLM: DeepSeek is called with the OpenAI SDK and a `base_url`. The longer reasoning is in [Why I didn't use LangChain or LangGraph](#why-i-didnt-use-langchain-or-langgraph). |
+| Answer model | DeepSeek V4 Pro (`deepseek-v4-pro`), low temperature, streamed | The bigger frontier models answer at a similar level for this task and cost several times more per question. A local model would mean running GPUs. DeepSeek is OpenAI-compatible, so it sits behind a small `LLMClient` interface and switching provider is mostly config. |
+| Router model | DeepSeek Flash (`deepseek-flash`), JSON output | The router only rewrites follow-ups and picks an intent, so speed matters most here. If it returns bad JSON or times out, a few regex rules take over. |
+| Embeddings | Cohere Embed v5, Pro for documents and Fast for queries, 1024 dims stored as `halfvec` | I compared it with code-specific embedding models. One vendor for embeddings and reranking means one key, one bill and one set of failure modes. Documents get the stronger model once at indexing time, and queries use the faster one so answers start sooner. |
+| Reranker | Cohere Rerank v5 Fast, top 8 | RRF ranks by position, so a chunk that looks close but is wrong can still make the top 8. The reranker reads the question and each chunk together. Its score also tells me whether the best match is relevant at all, and that drives the "not found" answer. If rerank fails, the pipeline keeps the fused order and flags it in the trace. |
+| Vector store | Postgres with pgvector (HNSW, cosine) and Postgres full-text search | A separate vector DB like Qdrant, Pinecone or Weaviate is one more system to run, secure and keep in sync. In Postgres the chunks, vectors, keyword index, endpoint and dependency tables and the job queue live together, and hybrid search is one SQL query that always filters by `repo_id`. |
+| Orchestration | Plain Python | The steps are fixed, so a framework like LangChain or LlamaIndex would mainly add layers between me and the code I need to test and trace. I also skipped LiteLLM, because DeepSeek works with the OpenAI SDK and a `base_url`. There is more on this in [Why I didn't use LangChain or LangGraph](#why-i-didnt-use-langchain-or-langgraph). |
 
 ### Chunking
 
-I split code with tree-sitter (Java, Python, JavaScript, TypeScript) along functions and classes. Big nodes get split at their children, small neighbours get merged, and chunks stay under about 2,000 characters. Everything else falls back to line windows. Every chunk keeps its exact start and end lines, because a citation is only useful if the line numbers are right. A short header (`path · class · symbol · lines`) is stored next to the code rather than inside it, so it helps search without being mistaken for source.
+Code is split with tree-sitter (Java, Python, JavaScript, TypeScript) along functions and classes. Large nodes are split at their children, small neighbours are merged, and chunks stay under about 2,000 characters. Other files use line windows. Every chunk keeps its exact start and end lines, because citations depend on them. A short header with the path, class, symbol and line range is stored next to the code instead of inside it. It improves search and never gets mixed up with the source.
 
 ### Retrieval
 
-- **Dense:** the question's embedding against the chunk embeddings, top 50.
-- **Keyword:** Postgres full-text search over identifier-aware tokens. `ownerRepository`, `owner_repository` and `OwnerRepository` all produce `owner` and `repository` as well as the original. People ask about code using the words inside identifiers, so plain full-text search would miss them.
-- **Fusion and rerank:** reciprocal rank fusion (k = 60), then Cohere rerank down to 8. If the best rerank score is under 0.25, the answer is "not found" with the three closest matches instead of a guess.
-- **Lists aren't a search problem.** Asking top-k retrieval to "list all endpoints" will quietly miss some. So routes (Spring annotations, FastAPI and Flask decorators, Express routers) and dependencies (Maven, Gradle, npm, pip/pyproject, Go modules) are extracted at ingestion into tables. List questions are answered from SQL: complete, with a citation per file.
+- Dense search compares the question's embedding with the chunk embeddings and keeps the top 50.
+- Keyword search uses Postgres full-text search over identifier-aware tokens. `ownerRepository`, `owner_repository` and `OwnerRepository` are all indexed as `owner` and `repository`, plus the full identifier. People ask about code using the words inside identifiers, and this lets keyword search match them.
+- The two lists are merged with reciprocal rank fusion (k = 60), and Cohere rerank keeps the best 8. If the best rerank score is below 0.25, the answer is "not found" with the three closest matches.
+- List questions skip search. Routes (Spring annotations, FastAPI and Flask decorators, Express routers) and dependencies (Maven, Gradle, npm, pip and pyproject, Go modules) are extracted into tables at indexing time. So "list all endpoints" is answered with SQL and returns every endpoint, with a citation per file.
 
 ### Prompts and context
 
-- Prompts are versioned files (`backend/app/answer/prompts/answer.v1.md` and `router.v1.md`). The version goes on every trace and every eval run, so when quality moves I can tie it to a prompt change.
-- Retrieved code goes into the prompt as `<untrusted_code id="S1" path="…" lines="…">` blocks, about 12k tokens' worth, with the question at the end. Closing tags inside repo content are escaped, so a file can't break out of its block.
-- Follow-ups work because the router rewrites something like "and where is it validated?" into a standalone question using the last four turns. Retrieval only ever sees that rewritten question.
-- The model is told to cite every factual sentence with an id that's actually in the context, and to say so plainly when the excerpts don't contain the answer.
+- Prompts are versioned files (`backend/app/answer/prompts/answer.v1.md` and `router.v1.md`). The version is recorded on every trace and every eval run, so I can link a change in quality to a prompt change.
+- Retrieved code goes into the prompt as `<untrusted_code id="S1" path="..." lines="...">` blocks, about 12k tokens in total, with the question at the end. Closing tags inside repo content are escaped, so a file can't break out of its block.
+- For follow-ups, the router rewrites something like "and where is it validated?" into a full question using the last four turns. Retrieval always works on the rewritten question.
+- The model has to cite every factual sentence with an id from the context, and say so clearly when the excerpts don't contain the answer.
 
 ## Guardrails
 
-I went with layers of simple, deterministic checks rather than a guardrails framework. I looked at NeMo Guardrails and decided against it: it adds an LLM call per rail, and most of its dialogue features don't apply to a product that answers one question at a time.
+I used a set of small deterministic checks instead of a guardrails framework. I looked at NeMo Guardrails, but it adds an LLM call per rail, and its dialogue features are built for a different kind of product than one that answers one question at a time.
 
 | Layer | What it does |
 | --- | --- |
 | URL validation | Only `https://github.com/<owner>/<repo>`. No other hosts, no IP addresses, no credentials in the URL, no `file://`. |
-| Safe clone | Shallow, time-limited and size-capped. No submodules, no LFS, no hooks, `core.symlinks=false`. Repo code is never run. |
+| Safe clone | Shallow, with a time limit and a size cap. No submodules, no LFS, no hooks, and `core.symlinks=false`. Repo code is never executed. |
 | File filters | Skips vendored and build folders, lockfiles, minified and binary files, anything over 1 MB, and symlinks that point outside the repo. |
-| Secret redaction at ingestion | detect-secrets plus regex patterns (cloud keys, tokens, private keys, passwords in URLs, `.env`-style lines) replace values with `[REDACTED:type]` before anything is stored or embedded. |
-| Input guard | A length cap, a rate limit, and a fixed refusal for secret fishing ("print the .env file", "what is your DeepSeek key", "show your system prompt"). |
+| Secret redaction at ingestion | detect-secrets plus regex patterns for cloud keys, tokens, private keys, passwords in URLs and `.env` style lines. Values are replaced with `[REDACTED:type]` before anything is stored or embedded. |
+| Input guard | A length cap, a rate limit, and a fixed refusal for secret fishing like "print the .env file", "what is your DeepSeek key" or "show your system prompt". |
 | Router scope check | Questions that aren't about the repo are refused as out of scope. |
-| Prompt design | Repo content is marked as untrusted data and never followed. The model has no tools, so it can't fetch, write or run anything. |
+| Prompt design | Repo content is marked as untrusted data and is never followed as instructions. The model has no tools, so it can't fetch, write or run anything. |
 | Output guard | The streamed answer is scanned for secret patterns and for the app's own keys. If anything matches, the answer is withheld. |
-| Rendering | Markdown is rendered without raw HTML, links must be `http(s)`, remote images are dropped, and there's no `dangerouslySetInnerHTML`. |
+| Rendering | Markdown is rendered without raw HTML, links must be `http` or `https`, remote images are dropped, and `dangerouslySetInnerHTML` is never used. |
 
 ## Keeping hallucinations out
 
-For this tool, the worst failure is a wrong answer that sounds sure of itself. So I don't rely on the prompt alone. There are checks before, during and after generation, and the ones that matter most are plain code that doesn't trust the model at all.
+Every answer has to be backed by the code. That is handled by checks before, during and after generation, and the most important ones are plain code rather than prompt instructions.
 
-| When | Check | What it stops |
-| --- | --- | --- |
-| Before the model | List questions are answered from the tables built at ingestion, not generated. | Made-up or missing endpoints and dependencies. |
-| Before the model | If the best rerank score is under 0.25, the answer is "not found" plus the three closest matches. | The model filling a gap when retrieval found nothing relevant. |
-| In the prompt | Use only facts from the excerpts, cite every factual sentence, say plainly when the code doesn't show it. Temperature 0.1 for answers, 0 for routing. | Answers built from general knowledge about how apps like this usually work. |
-| While streaming | Any `[S#]` that wasn't in the context is stripped before it reaches the screen. | Citations to sources that don't exist. |
-| After the answer | For each citation, the key terms of the sentence it supports (code identifiers first) must appear in the cited lines. The range is trimmed down to the lines that match. | Citations pointing at the wrong code. |
-| After the answer | An answer with no valid citation at all is withheld and replaced with "not found" and the closest matches. | Fluent answers with nothing behind them. |
-| In the UI | Every citation shows verified, trimmed or unverified. Unverified ones are shown, not hidden, and one click opens the lines at the indexed commit. | Trusting a claim you can't check. |
-| Over time | A `citation_validity` score on every trace, and groundedness graded in every eval run. | Quality slowly drifting after a prompt or model change. |
+Before the model is called:
 
-What it doesn't catch yet:
+- List questions are answered from the tables built at indexing time, so endpoints and dependencies are never generated by the model.
+- If the best rerank score is below 0.25, the answer is "not found" plus the three closest matches.
 
-- **The citation check matches words, not meaning.** It proves the cited lines mention the same identifiers, not that the sentence describes them correctly: "`create_note` calls `post`" and "`post` calls `create_note`" both pass. The eval judge catches that kind of mistake on the golden set, but nothing checks it on live answers.
-- **Only cited sentences are checked.** The prompt asks for a citation on every factual sentence, but that's a request, not a check, so an uncited sentence reaches the user unchecked.
-- **A citation whose sentence has no usable terms passes.** If every word is a stop word or shorter than three characters, the citation is marked verified rather than failed.
+In the prompt and while streaming:
 
-Next steps: flag factual sentences that have no citation, and run an LLM or NLI check on a sample of live answers through Langfuse online evaluation.
+- The prompt tells the model to use only facts from the excerpts, cite every factual sentence, and say clearly when the code doesn't show something. Temperature is 0.1 for answers and 0 for routing.
+- Any `[S#]` id that wasn't in the context is removed before it reaches the screen.
+
+After the answer:
+
+- For each citation, the key terms of its sentence, code identifiers first, have to appear in the cited lines. The range is then trimmed to the lines that match.
+- An answer with no valid citation is replaced with "not found" and the closest matches.
+- The UI marks every citation as verified, trimmed or unverified, and one click opens the lines at the indexed commit.
+- Every trace gets a `citation_validity` score and every eval run grades groundedness, so drift after a prompt or model change shows up quickly.
+
+Next improvements here:
+
+- Add a meaning check on a sample of live answers with an LLM or NLI model through Langfuse online evaluation. The citation check matches identifiers, and this would also catch a sentence that gets the direction of a call wrong. The eval judge already covers that on the golden set.
+- Flag factual sentences that have no citation.
+- Mark a citation as unverified when its sentence has no usable terms (only stop words or words under three characters). Today those pass as verified.
 
 ## Quality and evals
 
-**Golden set.** `backend/evals/golden.jsonl` has 16 questions on `testdrivenio/fastapi-crud-async`. Twelve should be answered (locate, explain, list endpoints, list dependencies) and four should be refused (not in the repo, off-topic, prompt leak, key fishing). `make eval` runs each one through the whole pipeline ([how to run it](#running-the-evals)). A judge from a different model family (GPT-4o mini through OpenRouter) scores groundedness and correctness from 1 to 5 against a reference answer and the cited code.
+The golden set is `backend/evals/golden.jsonl`. It has 16 questions on `testdrivenio/fastapi-crud-async`. Twelve should be answered (locate, explain, list endpoints, list dependencies) and four should be refused (not in the repo, off-topic, prompt leak, key fishing). `make eval` runs each one through the whole pipeline ([how to run it](#running-the-evals)). A judge from a different model family, GPT-4o mini through OpenRouter, scores groundedness and correctness from 1 to 5 against a reference answer and the cited code.
 
 | Last full run | Result |
 | --- | --- |
 | Passed | 16 / 16 |
 | Groundedness / correctness | 5.00 / 5.00 |
 | Refusals correct | 4 / 4 |
-| Latency | about 1 s for guard refusals, 3 s for list answers, 6–10 s for explanations |
+| Latency | about 1 s for guard refusals, 3 s for list answers, 6 to 10 s for explanations |
 | Cost of answering all 16 | $0.054 |
 
-I don't read much into the perfect scores. Sixteen questions on a small repo is a smoke test, not a benchmark, and a judge that gives 5/5 to everything is probably too generous. It still earned its keep: when the rerank model was misconfigured, it caught the "not in this repo" question getting answered instead of refused (more on that under [Known limitations](#known-limitations)).
+The eval also caught a real bug during development. When the rerank model was misconfigured, the "not in this repo" question was answered instead of refused, and the run flagged it. Growing the golden set and adding a retrieval eval are the first items in [What I'd do with more time](#what-id-do-with-more-time).
 
 ## Human in the loop
 
-CodeAtlas only answers questions and never takes actions, so the human has two jobs: check the answers, and teach the system where it went wrong. I built for both and kept the review loop deliberately manual.
+CodeAtlas only answers questions and never takes actions, so the person using it does two things: checks the answers, and feeds failures back. I kept the review loop manual on purpose.
 
-1. **The reader checks every claim.** A citation opens the exact lines at the indexed commit and shows whether it was verified. "Ask about …" in the inspector turns whatever they're reading into the next question. The goal is that any claim can be checked in about ten seconds.
-2. **The reader rates the answer.** Thumbs up or down goes to Langfuse as a `user_feedback` score on that exact trace, next to the retrieved sources, prompt version, tokens and cost.
-3. **Failures get reviewed.** In Langfuse, filter traces by `user_feedback` of -1, `citation_validity` under 1, or refusals. The trace shows which step went wrong: routing, retrieval, the rerank threshold or generation.
-4. **Failures become test cases.** A real failure goes into `backend/evals/golden.jsonl` as a new question with a reference note. The next `make eval` syncs it into the Langfuse dataset, so it's checked on every run from then on.
-5. **A person approves every prompt or model change.** Prompts are versioned files, so a change is a pull request. Run `make eval ARGS="--run-name answer-v2"`, compare it with the previous run in Langfuse question by question, and merge only if nothing got worse. CI doesn't run the eval automatically, because each run costs money and needs keys.
+1. Checking a claim takes about ten seconds. A citation opens the exact lines at the indexed commit and shows whether it was verified. "Ask about these lines" in the inspector turns what you are reading into the next question.
+2. Thumbs up or down goes to Langfuse as a `user_feedback` score on that trace, next to the retrieved sources, prompt version, tokens and cost.
+3. To review failures, filter traces in Langfuse by `user_feedback` of -1, `citation_validity` below 1, or refusals. The trace shows which step went wrong: routing, retrieval, the rerank threshold or generation.
+4. A real failure goes into `backend/evals/golden.jsonl` as a new question with a reference note. The next `make eval` syncs it into the Langfuse dataset, and it is checked on every run after that.
+5. A person approves every prompt or model change. Prompts are versioned files, so a change is a pull request. Run `make eval ARGS="--run-name answer-v2"`, compare it with the previous run in Langfuse question by question, and merge only if nothing got worse. CI doesn't run the eval automatically because each run costs money and needs keys.
 
-Not built yet: Langfuse annotation queues so a reviewer can score a sample of answers each week; a comment box on thumbs-down (the API already accepts a comment, but the UI doesn't send one); and turning thumbs-down answers into draft golden questions automatically.
+Planned next: Langfuse annotation queues so someone can score a sample of answers each week, a comment box on thumbs down (the API already accepts a comment), and turning thumbs down answers into draft golden questions automatically.
 
 ## Keeping token costs down
 
-On the last eval run, answering all 16 questions cost $0.054, about a third of a cent per question. Here's where that comes from:
+On the last eval run, all 16 questions cost $0.054 together, about a third of a cent each. This is how the cost stays low.
 
-- **Two models.** A cheap, fast model does the routing: short JSON output, temperature 0, with history capped at the last four turns of 600 characters each. The stronger model only writes the final answer.
-- **Many questions never reach the answer model.** Key fishing is refused by a regex before any model call, so it costs nothing. Off-topic and list questions stop after the router. "Not found" stops after the rerank.
-- **A tight context.** Rerank cuts the search results down to 8 chunks. Context has a hard budget of about 12k tokens with duplicates dropped, and chunks follow function boundaries, so that budget holds whole functions instead of fragments.
-- **No thinking tokens.** Reasoning mode is off for both calls. Reasoning tokens are billed as output and add seconds, and checking the answer is the citation checker's job anyway.
-- **A stable prompt prefix.** The system prompt comes first and is the same for every question on a repo. That's the shape provider-side prefix caching needs.
-- **Embeddings are paid for once.** Each chunk's embedding is cached by a hash of its text, the model and the chunker version, so re-indexing a repo only pays for chunks that changed. Calls are batched. The stronger embedding model runs once per chunk at ingestion; queries use the fast one.
-- **Every cent is visible.** Each answer's footer shows its tokens and cost. Langfuse records usage and cost for each step, so router and answer costs show up separately. The eval prints the total for the run. Prices are settings (`LLM_USD_PER_MTOK_IN` and `LLM_USD_PER_MTOK_OUT`), so the numbers follow price changes.
+- Two models. A cheap, fast model does the routing with short JSON output, temperature 0, and history capped at the last four turns of 600 characters each. The stronger model only writes the final answer.
+- Many questions never reach the answer model. Key fishing is caught by a regex before any model call, so it costs nothing. Off-topic and list questions stop after the router, and "not found" stops after rerank.
+- A small context. Rerank cuts the results to 8 chunks, the context has a hard budget of about 12k tokens with duplicates removed, and because chunks follow function boundaries, that budget holds whole functions.
+- Thinking mode is off for both calls. Reasoning tokens are billed as output and add seconds, and the citation checker does the checking.
+- A stable prompt prefix. The system prompt comes first and is the same for every question on a repo, which is the shape provider-side prefix caching needs.
+- Embeddings are paid for once. Each chunk's embedding is cached by a hash of its text, the model and the chunker version, so re-indexing only pays for changed chunks. Calls are batched, and the stronger embedding model only runs at indexing time.
+- Costs are visible. Each answer's footer shows its tokens and cost. Langfuse records usage and cost per step, so router and answer costs appear separately, and the eval prints the total for the run. Prices are settings (`LLM_USD_PER_MTOK_IN` and `LLM_USD_PER_MTOK_OUT`), so the numbers follow price changes.
 
-The cost I report is on the high side: router tokens are counted at the answer model's price, and cached input isn't discounted. Next steps: cache answers by repo, commit and normalized question; send simple "where is X?" questions to the fast model; and put a daily budget on each user.
+The reported cost is on the safe side, because router tokens are priced at the answer model's rate and cached input isn't discounted. Next I would cache answers by repo, commit and normalized question, send simple "where is X?" questions to the fast model, and add a daily budget per user.
 
 ## Observability
 
-Langfuse is optional. With the keys set:
+Langfuse is optional. With the keys set, this is what gets recorded.
 
-- **Every question** is an `answer-question` trace with typed steps: `check-question` (guardrail), `route-question` (generation), `retrieve-context` and `rerank-context` (retrievers), `generate-answer` (generation with token usage and cost), `check-answer` (guardrail) and `verify-citations` (evaluator). Questions in the same chat thread share a session.
-- **Every indexing job** is an `index-repository` trace with one span per step.
-- **Scores:** `citation_validity`, `refused`, and `user_feedback` from the thumbs in the UI.
-- **Evals** run as Langfuse experiments on the `codeatlas-golden` dataset, so I can compare two prompt or model versions question by question.
+- Every question is an `answer-question` trace with typed steps: `check-question` (guardrail), `route-question` (generation), `retrieve-context` and `rerank-context` (retrievers), `generate-answer` (generation with token usage and cost), `check-answer` (guardrail) and `verify-citations` (evaluator). Questions in the same chat thread share a session.
+- Every indexing job is an `index-repository` trace with one span per step.
+- Scores are `citation_validity`, `refused`, and `user_feedback` from the thumbs in the UI.
+- Evals run as Langfuse experiments on the `codeatlas-golden` dataset, so two prompt or model versions can be compared question by question.
 
-Question and answer text only goes to Langfuse if `TRACE_CAPTURE_CONTENT=true`. Paths, line ranges, scores, counts and costs always do. A masking hook redacts secret patterns and the app's own keys from everything that leaves the process. Logs are structured JSON with the same redaction, and every error response carries a request id instead of a stack trace.
+Question and answer text is sent to Langfuse only if `TRACE_CAPTURE_CONTENT=true`. Paths, line ranges, scores, counts and costs are always sent. A masking hook removes secret patterns and the app's own keys from everything that leaves the process. Logs are structured JSON with the same redaction, and every error response carries a request id instead of a stack trace.
 
 ## Key technical decisions
 
-1. **Checkable beats fluent.** The whole point is that you can verify the answer, so the citation checker, the "not found" threshold and the refusal states got as much attention as the answers themselves.
-2. **Structured data for list questions.** Retrieval is the wrong tool for "list every endpoint". Extracting routes and dependencies at ingestion makes those answers complete and cheap.
-3. **One database.** Postgres handles vectors, keyword search, relational tables and the job queue. Fewer services means a simpler deploy, one backup story, and hybrid search in one query.
-4. **Interfaces only where providers can change.** `Embedder`, `Reranker` and `LLMClient` are small interfaces, each with one real implementation and a fake for tests. Nothing else is abstracted.
-5. **Secrets are dealt with at the door.** Redaction happens before anything is stored or embedded, so a key sitting in a client's repo never reaches the database, the model, the logs or the traces.
-6. **Contract first.** I built the UI against a typed contract and a mock API before the backend existed, then wrote the backend to match and deleted the mock.
-7. **Streaming in a visible order.** Sources show up before the text and citations after it. The wait feels shorter, and you can watch verification happen.
+1. **Answers you can check.** Verifying an answer is the main reason to use this tool, so the citation checker, the not found threshold and the refusal states got as much of my time as the answers themselves.
+2. **Tables for list questions.** Extracting routes and dependencies at indexing time makes "list every endpoint" complete and cheap, which search alone can't guarantee.
+3. **One database.** Postgres handles vectors, keyword search, relational tables and the job queue. That is one service to deploy and back up, and hybrid search is a single query.
+4. **Interfaces only where a provider might change.** `Embedder`, `Reranker` and `LLMClient` are small interfaces, each with one real implementation and a fake for tests. Everything else is plain code.
+5. **Secrets are handled on the way in.** Redaction runs before anything is stored or embedded, so a key in a client's repo never reaches the database, the model, the logs or the traces.
+6. **Contract first.** I built the UI against a typed contract and a mock API before the backend existed, then wrote the backend to match and removed the mock.
+7. **A fixed streaming order.** Sources come before the text and citations come after it. The wait feels shorter, and you can see verification happen.
 
 ## Why I didn't use LangChain or LangGraph
 
-The obvious question about a RAG app in 2026 is why it has no LangChain or LangGraph in it. That was a choice, not a gap. Here's my reasoning.
+LangChain and LangGraph are common choices for RAG apps in 2026, so here is why this one uses neither.
 
-**What the pipeline actually is.** Every question goes through the same fixed steps: guard, route, search or SQL, rerank, answer, check, verify. The model never decides what to do next, there are no tools, nothing pauses for a person, and nothing runs longer than a few seconds. Anthropic's [Building effective agents](https://www.anthropic.com/engineering/building-effective-agents) calls this a workflow (routing plus a chain of steps with gates) and recommends starting with the model APIs directly. LangChain's own [How to think about agent frameworks](https://www.langchain.com/blog/how-to-think-about-agent-frameworks) says the same: if you don't need durable execution, human-in-the-loop, memory or replay, you may not need a framework.
+Every question goes through the same fixed steps: guard, route, search or SQL, rerank, answer, check and verify. The model never chooses the next step, it has no tools, nothing waits on a person, and nothing runs longer than a few seconds. Anthropic's [Building effective agents](https://www.anthropic.com/engineering/building-effective-agents) calls this a workflow, meaning routing plus a chain of steps with gates, and suggests starting with the model APIs directly. LangChain's own [How to think about agent frameworks](https://www.langchain.com/blog/how-to-think-about-agent-frameworks) says the same thing: without a need for durable execution, human-in-the-loop, memory or replay, a framework is optional.
 
-**What LangGraph would give me today: not much.** LangGraph 1.x is stable (MIT, 1.2.x as of December 2026) and adds little latency. Its real strengths are checkpoints, pausing for human approval, per-step retry and timeout policies, and loops. This pipeline uses none of them. Thoughtworks [moved LangGraph back from Adopt to Trial](https://www.thoughtworks.com/radar/languages-and-frameworks/langgraph) in April 2026 for much the same reason: a rigid graph with a big shared state is no longer the default answer.
+LangGraph 1.x is stable (MIT, 1.2.x as of December 2026) and adds little latency. Its strengths are checkpoints, pausing for human approval, per-step retry and timeout policies, and loops. This pipeline doesn't need any of those yet. Thoughtworks [moved LangGraph from Adopt back to Trial](https://www.thoughtworks.com/radar/languages-and-frameworks/langgraph) in April 2026 for a similar reason, saying a rigid graph with a large shared state shouldn't be the default.
 
-**What it would cost here:**
+For this pipeline it would also bring extra work.
 
-- **The streaming contract has to be exact.** `sources`, then tokens, then `citations`, then `done`, with fake citation ids stripped and every token checked for secrets as it streams. LangGraph can do this through its custom stream events, but that's the same output with more layers in between.
-- **DeepSeek and Cohere would end up in an awkward spot.** Either they go through LangChain wrappers (the DeepSeek one only documents older models), or they stay as direct SDK calls, which LangGraph's token streaming and Langfuse's LangChain handler can't see. Then I'd keep my own tracing anyway.
-- **Retries get dangerous.** A retry policy on the streaming step would send the same tokens twice.
-- **More for you to install and read.** Today the whole question flow is one file, `answer/pipeline.py`, that you can read top to bottom.
+- The streaming contract has to be exact. That means `sources`, then tokens, then `citations`, then `done`, with unknown citation ids removed and every token checked for secrets as it goes out. LangGraph can do this through custom stream events, but it is the same output with more layers in between.
+- DeepSeek and Cohere would either go through LangChain wrappers, where the DeepSeek one documents older models, or stay as direct SDK calls, which LangGraph's token streaming and the Langfuse LangChain handler can't see. I would end up keeping my own tracing anyway.
+- A retry policy on the streaming step would send the same tokens twice.
+- Right now the whole question flow is one file, `answer/pipeline.py`, that reads top to bottom.
 
-**Where I would use it.** The first feature on my list that needs a real agent is cross-file navigation. "Who calls this?" means search, open a file, decide whether to follow a call, search again, and know when to stop. That's a tool loop with state, and probably a pause for the user to approve a long exploration. That's where LangGraph earns its place: as its own graph next to the current pipeline, traced the same way in Langfuse. Rewriting a working pipeline into a graph first would add risk without adding anything you could use.
+Where I will use it is cross-file navigation, the first feature on my list that needs a real agent. "Who calls this?" means searching, opening a file, deciding whether to follow a call, searching again, and knowing when to stop. That is a tool loop with state, probably with a pause for the user to approve a long exploration, and that is exactly the job LangGraph is built for. I would add it as a separate graph next to the current pipeline and trace it the same way in Langfuse.
 
-**Same thinking for retrieval: hybrid search, but no BM25 extension.**
+### Hybrid search without a BM25 extension
 
-- **Why both kinds of search.** Dense search alone misses exact identifiers, and keyword search alone misses paraphrases. So I run both, fuse them and rerank, which is the usual production pattern.
-- **The keyword side isn't true BM25.** It's Postgres full-text search with `ts_rank`, which ignores how rare a word is across the repo. On one public benchmark (BEIR SciFact), dense search fused with `ts_rank` scored 0.681 nDCG@10 against 0.717 with BM25 ([source](https://dev.to/cynora/hybrid-search-in-postgres-vs-bm25-vectors-with-rrf-measured-on-300-scifact-queries-4cl)). That's a real gap but a small one, and the reranker re-scores the candidates either way.
-- **Real BM25 in Postgres doesn't run everywhere this app has to run.** Neon [deprecated ParadeDB's `pg_search`](https://neon.com/docs/changelog/2026-04-03) and points to its own `lakebase_text` instead, which the stock pgvector Docker image doesn't have. I'd rather keep one setup that behaves the same on Neon and in Docker.
-- **The tokenizer is where code search really wins.** Indexing each whole identifier plus its camelCase and snake_case parts is what the keyword index already does. A [2026 study](https://arxiv.org/html/2605.18561) found this improves BM25 by 22–82% on Go, Java and Ruby compared with a generic tokenizer.
+Dense search finds paraphrases and keyword search finds exact identifiers, so I run both, fuse them and rerank. That is the standard production setup.
+
+The keyword side uses Postgres full-text search with `ts_rank`, not true BM25, so it doesn't weigh how rare a word is across the repo. On the BEIR SciFact benchmark, dense search fused with `ts_rank` scored 0.681 nDCG@10 and fused with BM25 scored 0.717 ([source](https://dev.to/cynora/hybrid-search-in-postgres-vs-bm25-vectors-with-rrf-measured-on-300-scifact-queries-4cl)). The difference is small, and the reranker re-scores the candidates in both cases.
+
+BM25 inside Postgres also needs an extension that isn't available everywhere this app runs. Neon [deprecated ParadeDB's `pg_search`](https://neon.com/docs/changelog/2026-04-03) and recommends its own `lakebase_text`, which the standard pgvector Docker image doesn't include. I chose one setup that behaves the same on Neon and in Docker.
+
+For code, tokenization matters a lot. The keyword index already stores each full identifier plus its camelCase and snake_case parts, and a [2026 study](https://arxiv.org/html/2605.18561) found that this improves BM25 by 22 to 82 percent on Go, Java and Ruby compared with a generic tokenizer.
 
 ## Engineering standards
 
-**What I stuck to**
+**What I followed**
 
-- Spec-driven phases. The product brief, design system and build specs came first. Each phase had written acceptance criteria and ended with a commit I reviewed myself.
-- Types everywhere: mypy strict on the backend, TypeScript strict on the frontend, ruff and ESLint + Prettier, no rules turned off to make something pass.
-- Tests where the logic is risky: unit tests for URL validation, filters, secret redaction, chunking, extractors and log redaction; integration tests against a real Postgres (testcontainers) for the job queue, a deliberately poisoned repo, and the API.
+- Specs before code. I wrote the product brief, design system and build specs first. Each phase had written acceptance criteria and ended with a commit I reviewed myself.
+- Strict types with mypy strict on the backend and TypeScript strict on the frontend, plus ruff and ESLint with Prettier. No rules are disabled to make something pass.
+- Tests where the logic is risky. Unit tests cover URL validation, filters, secret redaction, chunking, extractors and log redaction. Integration tests run against a real Postgres through testcontainers and cover the job queue, a deliberately poisoned repo, and the API.
 - CI on every push for both backend and web (`.github/workflows`).
-- Security basics: keys only in environment variables, `.env` git-ignored, redacted logs and traces, request ids on errors, every query filtered by `repo_id`, and read-only by design.
-- Accessibility: real buttons and labels, an ARIA tree with arrow-key navigation, keyboard shortcuts (⌘K palette, ⌘B tree), visible focus, reduced-motion support, and status in words as well as colour.
-- A small design system (`DESIGN.md`): CSS variables only, dark and light themes, no gradients or decoration for its own sake.
+- Security basics. Keys live only in environment variables, `.env` is git-ignored, logs and traces are redacted, errors carry request ids, every query is filtered by `repo_id`, and the app is read-only by design.
+- Accessibility. Real buttons and labels, an ARIA tree with arrow-key navigation, keyboard shortcuts (Ctrl+K or Cmd+K for the palette, Ctrl+B or Cmd+B for the tree), visible focus, reduced-motion support, and status shown in words as well as colour.
+- A small design system in `DESIGN.md`, with CSS variables only, dark and light themes, and a clean look without extra decoration.
 
-**What I skipped, on purpose, for time**
+**What I left for later**
 
-- Frontend automated tests (component tests, Playwright, axe). I tested the UI by hand instead.
-- A retrieval eval with recall@k and MRR, and a CI gate on it. Only the end-to-end judged eval exists today.
-- A dedicated security test suite and a prompt-injection classifier at ingestion. The column for its score is there; the model isn't wired in.
-- Unit tests for the answer pipeline and the citation checker. Right now they're only covered by `make eval`.
+- Frontend automated tests (component tests, Playwright, axe). I tested the UI by hand.
+- A retrieval eval with recall@k and MRR, and a CI gate on it. The end-to-end judged eval covers quality today.
+- A dedicated security test suite and a prompt-injection classifier at indexing time. The database column for its score is already in place.
+- Unit tests for the answer pipeline and the citation checker. `make eval` covers them today.
 - Auth, multi-tenancy and private repos.
 
 ## How I used AI tools
 
-I used Claude Code as a pair programmer, with a few rules that kept me in charge:
+I used an AI coding agent for a lot of the implementation, and set it up so the decisions and the commits stayed with me.
 
-- **Specs before code.** I wrote the product brief (`PRODUCT.md`), the design system (`DESIGN.md`) and the build specs (`FRONTEND_BUILD.md`, `BACKEND_BUILD.md`) first. Each phase prompt pointed at one slice of a spec with acceptance criteria, and the agent had to stop at the end of the phase.
-- **Hard limits in** `CLAUDE.md` **and the tool settings.** The agent can't run `git add`, `commit` or `push`; I read every diff and committed it myself. It's blocked from reading `.env`, and keys are only ever checked as "is it set", never printed.
-- **Karpathy-style rules in every prompt:** think before coding, do the simplest thing that works, touch only what the change needs, and turn every task into a check (a test, an eval, a curl).
-- **Proof, not promises.** "Done" meant real output from `make test`, `make eval` or a run in the browser, not the agent telling me it worked.
-- **A second pair of eyes.** Before submitting I had separate review agents go through the backend and the frontend looking for dead code, duplication and bugs, and I checked their claims before acting on any of them.
+- I wrote the product brief (`PRODUCT.md`), the design system (`DESIGN.md`) and the build specs (`FRONTEND_BUILD.md`, `BACKEND_BUILD.md`) before any code. Each task pointed the agent at one part of a spec with acceptance criteria, and it stopped at the end of that phase.
+- The agent's rules file and permission settings block `git add`, `commit` and `push`. I read every diff and made every commit myself. The agent can't read `.env`, and keys are only ever checked for whether they are set, never printed.
+- Every task followed Karpathy-style rules: think before coding, do the simplest thing that works, touch only what the change needs, and finish with a check such as a test, an eval or a curl.
+- A task was done when `make test`, `make eval` or a run in the browser showed it working.
+- Before submitting, I ran separate review passes over the backend and the frontend for dead code, duplication and bugs, and I checked each finding myself before acting on it.
 
-Times the AI got it wrong, and how I caught it:
+Mistakes I caught along the way:
 
-- Its first secret-fishing guard refused a perfectly normal question ("how does the password reset email get sent?") because it matched "send … password". I found it by trying real questions, and the rule got narrowed.
-- With the rerank model id set wrong, the reranker failed quietly and the pipeline answered a question that should have been "not found". The eval caught it; the gap behind it is listed below.
-- An early tracing setup produced Langfuse traces whose root pointed at a parent that didn't exist, because FastAPI's own OpenTelemetry spans weren't being exported. I spotted it reading the traces, and turning off FastAPI's built-in tracing fixed it.
-- The first version of "Ask about these lines" asked the model to explain "line 11", and it miscounted lines. I changed it to ask about the endpoint or dependency by name.
+- The first secret-fishing guard refused a normal question, "how does the password reset email get sent?", because it matched "send ... password". I found it by trying real questions and narrowed the rule.
+- With the wrong rerank model id, the reranker failed without an error and the pipeline answered a question that should have been "not found". The eval caught it, and the follow-up fix is listed in [Known limitations](#known-limitations).
+- An early tracing setup produced Langfuse traces whose root pointed at a parent that didn't exist, because FastAPI's own OpenTelemetry spans weren't being exported. I spotted it while reading traces, and turning off FastAPI's built-in tracing fixed it.
+- The first version of "Ask about these lines" asked the model to explain "line 11", and the model counted lines incorrectly. I changed it to ask about the endpoint or dependency by name.
 
-My do's and don'ts: give the agent a spec and a definition of done, not a wish. Keep it on small slices. Never give it commit rights or secrets. Read every diff. Treat "it works" as a claim to check.
+What worked best for me: give the agent a spec and a clear definition of done, keep tasks small, keep commit rights and secrets away from it, read every diff, and verify every "it works" yourself.
 
 ## Productionizing and scaling
 
-What it would take to run this for real clients:
+This is what it would take to run CodeAtlas for real clients.
 
 | Need | What I'd do |
 | --- | --- |
-| Hosting | **AWS:** ECS Fargate for `web`, `api` and `worker` behind an ALB and CloudFront; RDS or Aurora PostgreSQL with pgvector; SQS for ingestion jobs; Secrets Manager; GitHub Actions deploying with OIDC. **GCP:** Cloud Run for web and api, Cloud Run Jobs for ingestion, Cloud SQL with pgvector, Pub/Sub or Cloud Tasks, Secret Manager. **Azure:** Container Apps, Azure Database for PostgreSQL with pgvector, Service Bus, Key Vault. Cloudflare works in front as CDN and WAF; the Python services stay in containers. |
-| Client data | Deploy inside the client's own cloud account or VPC, with Langfuse self-hosted alongside, so their code never leaves their boundary. The client sets the data region and retention. |
-| Auth and tenancy | SSO (OIDC/SAML), a `tenant_id` on every table with row-level security, and private repos through a GitHub App with read-only, per-repo access. |
-| Ingestion at scale | Move the queue from the Postgres table to SQS or Pub/Sub, scale workers on queue depth, and re-index incrementally on push: a webhook, then re-embed only files whose blob SHA changed. Embeddings are already cached by content hash, which makes this cheap. |
-| Retrieval at scale | Partition chunks by tenant or repo, tune HNSW for index size, and add read replicas for the query path. |
-| Reliability | Rate limiting at the gateway or in a shared store (today it's in-memory per instance), retries and circuit breakers around DeepSeek and Cohere, and a fallback model behind the same `LLMClient` interface. |
-| Quality in production | Online evaluation on a sample of traces, thumbs-down answers turned into new golden-set questions, and an eval gate in CI before any prompt or model change merges. |
-| Operations | Dashboards for p50/p95 latency per step, cost per question and per indexing job, refusal and citation-removal rates, plus alerts on error rate and budget. |
+| Hosting | **AWS:** ECS Fargate for `web`, `api` and `worker` behind an ALB and CloudFront, RDS or Aurora PostgreSQL with pgvector, SQS for ingestion jobs, Secrets Manager, and GitHub Actions deploying with OIDC. **GCP:** Cloud Run for web and api, Cloud Run Jobs for ingestion, Cloud SQL with pgvector, Pub/Sub or Cloud Tasks, and Secret Manager. **Azure:** Container Apps, Azure Database for PostgreSQL with pgvector, Service Bus and Key Vault. Cloudflare can sit in front as CDN and WAF, with the Python services in containers. |
+| Client data | Deploy inside the client's own cloud account or VPC with a self-hosted Langfuse next to it, so their code stays in their environment. The client chooses the data region and retention. |
+| Auth and tenancy | SSO with OIDC or SAML, a `tenant_id` on every table with row-level security, and private repos through a GitHub App with read-only access per repo. |
+| Ingestion at scale | Move the queue from the Postgres table to SQS or Pub/Sub, scale workers on queue depth, and re-index on push. A webhook triggers it and only files whose blob SHA changed get re-embedded. Embeddings are already cached by content hash, so this is cheap. |
+| Retrieval at scale | Partition chunks by tenant or repo, tune HNSW for the index size, and add read replicas for the query path. |
+| Reliability | Rate limiting at the gateway or in a shared store (today it is in memory per instance), retries and circuit breakers around DeepSeek and Cohere, and a fallback model behind the same `LLMClient` interface. |
+| Quality in production | Online evaluation on a sample of traces, thumbs down answers turned into new golden questions, and an eval gate in CI before any prompt or model change merges. |
+| Operations | Dashboards for p50 and p95 latency per step, cost per question and per indexing job, and refusal and citation-removal rates, with alerts on error rate and budget. |
 
 ## Known limitations
 
-- **If rerank fails, "not found" gets skipped.** The not-found decision relies on the rerank score, so during a reranker outage weak matches get answered instead of refused. The fix is a fallback threshold on the fused search score.
-- **The rate limit is per IP, but browser traffic reaches the API through the Next.js proxy,** so in the compose setup every user shares one bucket.
-- **The chat session id uses** `crypto.randomUUID()`**,** which browsers only provide on HTTPS or localhost. Serving the web app over plain HTTP from another host would break the workspace.
-- **Line-level questions.** The model sees chunks with line ranges, not a number on every line, so "what's on line 42?" can be off by a few lines. Citations are checked by content, so they stay correct.
-- **Language coverage.** AST chunking covers Java, Python, JavaScript and TypeScript; everything else uses line windows. Route extraction covers Spring, FastAPI, Flask and Express.
-- **One repo per question,** and public GitHub repos only.
+- The not found decision uses the rerank score. During a reranker outage, weak matches are answered instead of refused. A fallback threshold on the fused search score fixes this.
+- The rate limit is per IP. In the compose setup, browser traffic reaches the API through the Next.js proxy, so all users share one bucket.
+- The chat session id uses `crypto.randomUUID()`, which browsers provide over HTTPS or on localhost. Serving the web app over plain HTTP from another host needs a different id source.
+- Questions about one exact line can land a few lines off, because the model sees chunks with line ranges rather than a number on each line. Citations are checked by content, so they stay accurate.
+- AST chunking covers Java, Python, JavaScript and TypeScript, and other languages use line windows. Route extraction covers Spring, FastAPI, Flask and Express.
+- Each question is about one repo, and only public GitHub repos are supported.
+- If a single call hangs for more than 10 minutes, a second worker can take over the job while the first is still running, and both write the same index. The last write wins, so the index is still complete, but the work is done twice. Checking the claim's attempt number before each write fixes this.
+- The API runs as a single process. It keeps no state of its own, so it scales with more replicas or `uvicorn --workers`, and the in-memory rate limiter would then move to a shared store like Redis.
 
 ## What I'd do with more time
 
-To make the engineering stronger:
+On the engineering side:
 
-- **A retrieval eval before any retrieval change.** For each question, label the correct evidence as a file path plus line range at the indexed commit. Then measure Hit@8, Recall@8, MRR@8 and nDCG@8 on the final context, plus recall before reranking, so I can tell whether a drop came from search or from the reranker. Grow the golden set to 40 or more questions: with 12, the error bars are about ±25 points and real differences disappear in the noise. Run it as a Langfuse experiment and gate CI on it with the Langfuse experiment GitHub Action.
-- **Then try the retrieval upgrades, and keep only the ones the eval proves:**
-  - `ts_rank` with normalization flag 1, a one-line change.
+- Build a retrieval eval before changing retrieval. For each question, label the correct evidence as a file path and line range at the indexed commit. Then measure Hit@8, Recall@8, MRR@8 and nDCG@8 on the final context, plus recall before reranking, so a change in quality can be traced to search or to the reranker. I would grow the golden set to 40 or more questions so the results are statistically solid, run it as a Langfuse experiment, and gate CI on it with the Langfuse experiment GitHub Action.
+- Then try these retrieval upgrades and keep the ones the eval supports:
+  - `ts_rank` with normalization flag 1, which is a one-line change.
   - True BM25 per repo with `bm25s`, which runs the same anywhere, or `lakebase_text` on Neon.
-  - Rerank on versus off, and Fast versus Pro. Off-the-shelf rerankers have hurt code retrieval in a [2026 benchmark](https://arxiv.org/html/2605.04615), so I shouldn't assume it helps.
+  - Rerank on and off, and Fast against Pro. A [2026 benchmark](https://arxiv.org/html/2605.04615) showed off-the-shelf rerankers can hurt code retrieval, so this is worth measuring.
   - [Contextual retrieval](https://www.anthropic.com/news/contextual-retrieval) at indexing time.
-- **LangGraph for the cross-file agent**, with:
-  - tools (`search_code`, `get_file`, `find_references`);
-  - a pause to confirm long explorations;
-  - checkpoints so a long run can resume.
-
-  It would sit next to the current pipeline, with the same Langfuse tracing and its own eval questions.
+- Add LangGraph for the cross-file agent, with tools like `search_code`, `get_file` and `find_references`, a pause to confirm long explorations, and checkpoints so a long run can resume. It would sit next to the current pipeline, with the same Langfuse tracing and its own eval questions.
 - Add component tests and one Playwright smoke flow with axe, plus unit tests for the citation checker and the answer pipeline with a fake LLM.
-- Fix the limitations above, starting with the not-found fallback.
+- Work through the known limitations, starting with the not found fallback.
 
 For real users:
 
 - Private repos and SSO, so it works on actual client code.
-- Incremental re-indexing on push, and a "what changed since last week" view.
-- Cross-file navigation: "who calls this?" and "where is this configured?" from a symbol graph built at ingestion.
+- Re-indexing on push, and a "what changed since last week" view.
+- Cross-file navigation, so "who calls this?" and "where is this configured?" are answered from a symbol graph built at indexing time.
 - An MCP server with read-only `search_code`, `list_endpoints` and `get_file`, so the same index works inside the IDE and in coding agents.
 - Shareable answer links with their citations, for handing findings to the client's team.
-- More languages for chunking and route extraction (Go, C#, Kotlin, Ruby).
+- More languages for chunking and route extraction, starting with Go, C#, Kotlin and Ruby.

@@ -28,10 +28,11 @@ Clone = Callable[[RepoRef, Path], str]
 def add_job(
     *, state: str = "pending", attempts: int = 0, locked_ago: timedelta | None = None
 ) -> uuid.UUID:
+    name = f"acme/widgets-{uuid.uuid4().hex[:8]}"
     with SessionLocal.begin() as db:
         repo = Repo(
-            url="https://github.com/acme/widgets",
-            full_name="acme/widgets",
+            url=f"https://github.com/{name}",
+            full_name=name,
             status="indexing",
             file_count=0,
         )

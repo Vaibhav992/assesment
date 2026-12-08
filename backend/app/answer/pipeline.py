@@ -183,6 +183,7 @@ def _grounded(db: Session, repo: Repo, decision: Route, usage: Usage, trace: Tra
         if decision.intent == "overview":
             hits = _readme(db, repo.id) + hits
         span.update(output=[_location(h) for h in hits])
+    db.close()
 
     with trace.span(
         "rerank-context",

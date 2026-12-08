@@ -296,4 +296,5 @@ def _run_with_retries(
                 raise
             job_log.warning("ingest_step_retry", step=name, attempt=attempt + 1, exc_info=True)
         time.sleep(RETRY_BACKOFF_SECONDS * (attempt + 1))
+        queries.heartbeat(ws.job_id)
     raise AssertionError("unreachable")
